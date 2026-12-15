@@ -61,6 +61,16 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       count INTEGER DEFAULT 0,
       UNIQUE(identifier, date)
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      endpoint TEXT,
+      p256dh TEXT,
+      auth TEXT,
+      jam_pengingat TEXT,
+      aktif INTEGER DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    )`),
   ])
 }
 
