@@ -45,6 +45,16 @@ export interface TextResult {
   tips: string
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms)
+    p.then(
+      (v) => { clearTimeout(timer); resolve(v) },
+      (e) => { clearTimeout(timer); reject(e) },
+    )
+  })
+}
+
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
   // 1. Gemini
   if (env.API_KEY_GEMINI) {
@@ -53,13 +63,16 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
         method: 'POST',
         headers: { 'x-goog-api-key': env.API_KEY_GEMINI, 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        signal: AbortSignal.timeout(15000),
       })
       if (r.ok) {
         const d: any = await r.json()
         const t = d?.candidates?.[0]?.content?.parts?.[0]?.text
-        if (t) return parseText(t)
+        if (t) { console.log('generateText: provider=gemini'); return parseText(t) }
+      } else {
+        console.error('generateText: Gemini HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
       }
-    } catch {}
+    } catch (e) { console.error('generateText: Gemini failed:', errText(e)) }
   }
 
   // 2 & 3. Groq (rotasi 2 key)
@@ -74,13 +87,16 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.7,
         }),
+        signal: AbortSignal.timeout(15000),
       })
       if (r.ok) {
         const d: any = await r.json()
         const t = d?.choices?.[0]?.message?.content
-        if (t) return parseText(t)
+        if (t) { console.log('generateText: provider=groq'); return parseText(t) }
+      } else {
+        console.error('generateText: Groq HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
       }
-    } catch {}
+    } catch (e) { console.error('generateText: Groq failed:', errText(e)) }
   }
 
   // 4. OpenRouter
@@ -93,23 +109,26 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           model: 'openrouter/free',
           messages: [{ role: 'user', content: prompt }],
         }),
+        signal: AbortSignal.timeout(15000),
       })
       if (r.ok) {
         const d: any = await r.json()
         const t = d?.choices?.[0]?.message?.content
-        if (t) return parseText(t)
+        if (t) { console.log('generateText: provider=openrouter'); return parseText(t) }
+      } else {
+        console.error('generateText: OpenRouter HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
       }
-    } catch {}
+    } catch (e) { console.error('generateText: OpenRouter failed:', errText(e)) }
   }
 
   // 5. Workers AI
   try {
-    const res: any = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+    const res: any = await withTimeout(Promise.resolve(env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
       messages: [{ role: 'user', content: prompt }],
-    })
+    })), 15000, 'Workers AI text')
     const t = res?.response || res?.result?.response
-    if (t) return parseText(t)
-  } catch {}
+    if (t) { console.log('generateText: provider=workers-ai'); return parseText(t) }
+  } catch (e) { console.error('generateText: Workers AI failed:', errText(e)) }
 
   // fallback
   return {
@@ -157,18 +176,21 @@ function errText(e: unknown): string {
 async function geminiImage(prompt: string, ratio: string, apiKey: string): Promise<string> {
   const aspectRatio = ratio === '4:5' ? '4:5' : '1:1'
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent'
-  const r = await fetch(url, {
+  const call = (generationConfig: any) => fetch(url, {
     method: 'POST',
     headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseModalities: ['IMAGE'],
-        imageConfig: { aspectRatio },
-      },
+      generationConfig,
     }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(20000),
   })
+  let r = await call({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio } })
+  if (!r.ok && r.status === 400) {
+    const body = await r.text().catch(() => '')
+    console.error('generateImage: Gemini image HTTP 400 with imageConfig, retrying without it:', body.slice(0, 500))
+    r = await call({ responseModalities: ['TEXT', 'IMAGE'] })
+  }
   if (!r.ok) {
     const body = await r.text().catch(() => '')
     console.error('generateImage: Gemini image HTTP', r.status, body.slice(0, 800))
@@ -204,10 +226,10 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
 
   // 2. FALLBACK: Workers AI flux (only { prompt, steps } is accepted by flux-1-schnell)
   try {
-    const res: any = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', {
+    const res: any = await withTimeout(Promise.resolve(env.AI.run('@cf/black-forest-labs/flux-1-schnell', {
       prompt,
       steps: 4,
-    })
+    })), 30000, 'Workers AI flux')
     const b64 = res?.image || res?.result?.image || res?.response?.image || await readStreamToB64(res)
     if (b64 && typeof b64 === 'string' && b64.length > 100) {
       console.log('generateImage: provider=workers-ai model=flux-1-schnell')
@@ -220,14 +242,14 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
 
   // 2b. Workers AI fallback: Stable Diffusion XL base (returns a ReadableStream)
   try {
-    const res: any = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
+    const res: any = await withTimeout(Promise.resolve(env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
       prompt,
       negative_prompt: 'text, letters, words, numbers, typography, watermark, logo, brand name, fake label, signage, caption, poster text',
       width,
       height,
       num_steps: 20,
       guidance: 7.5,
-    })
+    })), 30000, 'Workers AI SDXL')
     const b64 = res?.image || res?.result?.image || await readStreamToB64(res)
     if (b64 && typeof b64 === 'string' && b64.length > 100) return b64
     console.error('generateImage: Workers AI SDXL returned no image', JSON.stringify(res).slice(0, 500))
@@ -246,6 +268,7 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({
           prompt,
           width: nv.width,
@@ -259,7 +282,7 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
       if (r.ok) {
         const d: any = await r.json()
         const b64 = d?.artifacts?.[0]?.base64 || d?.data?.[0]?.b64_json || d?.image
-        if (b64) return b64
+        if (b64) { console.log('generateImage: provider=workers-ai-nvidia'); return b64 }
         console.error('generateImage: NVIDIA NIM returned no image', JSON.stringify(d).slice(0, 500))
       } else {
         console.error('generateImage: NVIDIA NIM HTTP', r.status, await r.text().catch(() => ''))
