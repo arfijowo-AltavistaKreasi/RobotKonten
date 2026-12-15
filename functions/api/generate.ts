@@ -46,7 +46,7 @@ Aturan caption (standar profesional siap posting):
 - Struktur caption:
   1) Hook scroll-stopping di baris pertama (1 kalimat pendek yang bikin berhenti scroll, boleh pakai emoji).
   2) Baris kosong, lalu highlight promo, tiap poin dipisah baris baru dengan emoji (misal 🧋, 🍩, ⏰, 💸).
-  3) Baris kosong, lalu CTA natural, contoh: "Tag teman ngopi kamu!" atau "Yuk mampir sebelum kehabisan!".
+  3) Baris kosong, lalu CTA natural seperti penulis asli Indonesia, contoh: "Tag teman ngopi kamu!" atau "Yuk mampir sebelum kehabisan!" atau "Ajak teman ngopi juga, ya!". CTA harus enak dibaca dan tidak rancu. Jangan susun kata secara canggung seperti "bareng teman ngopi kamu" atau "seru-seru kehabisan". Kalau ragu, pakai CTA yang pendek dan jelas.
   4) Baris kosong, lalu tulis PERSIS "[NAMA KEDAI / ALAMAT]" sebagai placeholder. Jangan pernah menggantinya dengan nama kedai atau alamat karangan.
 - WAJIB gunakan line break ganda (\n\n) antar bagian dan \n untuk daftar poin. Jangan menumpuk semua teks dalam satu paragraf.
 - Bahasa Indonesia sehari-hari yang natural dan enak dibaca. Hindari kata kaku/formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki". Jangan pakai "Hey".
@@ -67,12 +67,13 @@ Aturan image_prompt (untuk fotografi komersial studio-grade):
   * "gorengan" -> "a plate of Indonesian golden fried fritters"
   * "es teh manis" -> "a tall plain glass of iced sweet tea"
 - SEMUA item yang disebut di topik WAJIB muncul sebagai objek nyata. Jangan ada yang hilang atau tertukar (donat harus donat, bukan buah).
-- Tetapkan satu adegan realistis: letakkan objek utama di atas meja kayu hangat cafe (warm wooden cafe table), pencahayaan jendela alami lembut (soft natural window light), latar belakang cafe bokeh, sudut 45 derajat, foto dengan lensa 85mm, shallow depth of field, tekstur makanan terlihat nyata (uap lembut, gula halus, tetesan embun di gelas).
+- Tetapkan satu adegan realistis: letakkan objek utama di atas meja kayu hangat cafe (warm wooden cafe table), pencahayaan jendela alami lembut (soft natural window light), latar belakang cafe bokeh, sudut 45 derajat, foto dengan lensa 85mm, shallow depth of field, tekstur makanan terlihat nyata (gula halus di donat, tetesan embun di gelas minuman dingin).
+- Aturan suhu minuman: minuman es/dingin WAJIB tanpa uap sama sekali, hanya tetesan embun/kondensasi di luar gelas dan es batu. Uap lembut hanya boleh disebut untuk makanan atau minuman panas (misal kopi panas atau gorengan baru diangkat). Jangan pernah menaruh uap di atas gelas es.
 - Hasilkan setara contoh ini untuk topik di atas: "Commercial food photography: a tall clear unbranded glass of iced palm sugar milk coffee with rich coffee-milk swirls next to a small ceramic plate of warm golden-brown sugar-dusted traditional ring donuts with gentle steam, on a warm wooden cafe table, soft natural window light, cozy bokeh cafe background, 45-degree angle, 85mm lens, shallow depth of field, photorealistic, highly detailed textures".
 - Wajib polos tanpa merek: semua gelas, botol, cup, bungkus, piring, dan kemasan kosong tanpa logo, tanpa cetakan, tanpa label.
 - JANGAN pernah minta teks, tulisan, huruf, angka, caption, harga, poster, atau watermark di dalam foto.
 - Jangan sebut harga, promo, atau ajakan dalam image_prompt.
-- Akhiri image_prompt dengan: "photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging".
+- Akhiri image_prompt dengan: "photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, iced drinks with condensation droplets and no steam, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging".
 
 Aturan promo_headline:
 - Headline promo pendek dan punchy, maksimal 34 karakter, HURUF KAPITAL, boleh pakai "•". Contoh: "JUMAT BERKAH • KOPI 12RB".
@@ -85,8 +86,8 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   const fallbackImagePrompt = `Photorealistic commercial food photography of: ${topik}. Real appetizing food and drinks arranged naturally on a warm wooden cafe table, soft natural window light, cozy bokeh cafe background, 85mm lens, shallow depth of field, rich realistic textures.`
   const baseImagePrompt = textRes.image_prompt || fallbackImagePrompt
-  const cleanConstraints = 'photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging'
-  const imagePrompt = `Photorealistic commercial food photo. Every cup, bottle, wrapper, plate, and package is completely blank with zero printed words, zero lettering, and zero logo. No text, no words, no letters, no labels, no watermark, no signage anywhere in the image. ${baseImagePrompt}. ${cleanConstraints}.`
+  const cleanConstraints = 'photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, iced drinks with condensation droplets and no steam, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging'
+  const imagePrompt = `Photorealistic commercial food photo. Every cup, bottle, wrapper, plate, and package is completely blank with zero printed words, zero lettering, and zero logo. No text, no words, no letters, no labels, no watermark, no signage anywhere in the image. Cold or iced drinks have condensation droplets on the glass and absolutely no steam or smoke rising from them. ${baseImagePrompt}. ${cleanConstraints}.`
 
   // Append the posting tip to the caption as a clean closing section.
   if (textRes.tips && !/tips posting/i.test(textRes.caption)) {
