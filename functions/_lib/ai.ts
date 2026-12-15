@@ -67,9 +67,10 @@ const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
 // NVIDIA NIM hosted API (paid key). flux.1-dev is retired (HTTP 410 since 6 Dec 2026).
 const NVIDIA_IMAGE_MODELS = [
-  { id: 'black-forest-labs/flux-3-image-klein', maxPrompt: 2000, steps: 50 },
-  // Hosted flux.2-klein-4b rejects prompts longer than 800 characters (HTTP 422).
-  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 800, steps: 4 },
+  // Live hosted API takes mode t2i and rejects seed. 4:5 keeps width*height <= 1,062,400.
+  { id: 'black-forest-labs/flux-3-image-klein', maxPrompt: 2000, steps: 50, mode: 't2i', w45: 896, h45: 1120 },
+  // Hosted flux.2-klein-4b rejects prompts over 800 characters and does not take mode/seed.
+  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 800, steps: 4, mode: '', w45: 1024, h45: 1280 },
 ]
 // FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
 const WORKERS_IMAGE_MODELS = [
@@ -309,10 +310,15 @@ async function nvidiaImage(
   apiKey: string,
   errs: string[],
 ): Promise<{ b64: string; model: string }> {
-  const width = 1024
-  const height = ratio === '4:5' ? 1280 : 1024
   for (const model of NVIDIA_IMAGE_MODELS) {
     try {
+      const payload: Record<string, unknown> = {
+        prompt: prompt.slice(0, model.maxPrompt),
+        width: ratio === '4:5' ? model.w45 : 1024,
+        height: ratio === '4:5' ? model.h45 : 1024,
+        steps: model.steps,
+      }
+      if (model.mode) payload.mode = model.mode
       const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${model.id}`, {
         method: 'POST',
         headers: {
@@ -321,14 +327,7 @@ async function nvidiaImage(
           'Accept': 'application/json',
         },
         signal: AbortSignal.timeout(50000),
-        body: JSON.stringify({
-          prompt: prompt.slice(0, model.maxPrompt),
-          mode: 'Image Generation',
-          width,
-          height,
-          seed: 0,
-          steps: model.steps,
-        }),
+        body: JSON.stringify(payload),
       })
       if (!r.ok) {
         const body = (await r.text().catch(() => '')).slice(0, 500)
