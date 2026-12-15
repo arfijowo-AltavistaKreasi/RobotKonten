@@ -52,7 +52,8 @@ Aturan image_prompt:
 - Tulis SATU prompt bahasa Inggris yang sangat deskriptif untuk model gambar.
 - Terjemahkan istilah makanan/produk Indonesia secara akurat ke objek visual Inggris, bukan kata per kata. Contoh: "donat kampung" -> "classic golden-brown sugar-dusted ring donut"; "es kopi susu gula aren" -> "iced palm sugar milk coffee in an unbranded plain transparent plastic cup"; "gorengan" -> "Indonesian fried fritters"; "es teh manis" -> "iced sweet tea in a plain unbranded glass".
 - Jelaskan objek utama, jumlah, tekstur, suhu, dan suasana. Pastikan semua objek yang disebut di topik muncul (contoh: donat kampung harus digambar sebagai donat, bukan buah).
-- Wajib polos tanpa merek: kemasan, cup, atau gelas tanpa logo dan tanpa tulisan.
+- Wajib polos tanpa merek: kemasan, cup, atau gelas punya permukaan kosong polos, tanpa logo, tanpa cetakan, dan tanpa tulisan apa pun.
+- Letakkan setiap objek secara wajar di meja atau piring. Jangan menumpuk makanan di atas cup atau gelas.
 - Akhiri dengan: "plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting".
 - Jangan sebut harga, promo, atau ajakan dalam image_prompt.
 
@@ -67,7 +68,8 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   const fallbackImagePrompt = `Professional commercial food photography of the product described here: ${topik}. Accurate visual objects, plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting.`
   const baseImagePrompt = textRes.image_prompt || fallbackImagePrompt
-  const imagePrompt = `${baseImagePrompt}\n\nSTRICT: plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting.`
+  const cleanConstraints = 'plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting'
+  const imagePrompt = `Clean commercial food photo. Every cup, bottle, wrapper, and package is completely blank with zero printed words, zero lettering, and zero logo. ${baseImagePrompt}. ${cleanConstraints}.`
 
   const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env)
 
