@@ -43,7 +43,7 @@ Brand: ${brandName}. Brief identitas & gaya: ${brief}. Warna utama: ${warna}.
 Hasilkan JSON valid tanpa markdown dengan field:
 {"caption":"caption menarik dengan ajakan beli","hashtags":"#tag1 #tag2 #tag3","alt_text":"deskripsi gambar untuk aksesibilitas"}`
 
-  const imagePrompt = `Foto produk/promosi profesional untuk: ${topik}. ${brief}. Gaya visual konsisten dengan brand. Pencahayaan hangat, komposisi rapi, siap posting sosial media. Tanpa teks.`
+  const imagePrompt = `Foto produk/promosi profesional TANPA TEKS untuk: ${topik}. ${brief}. Gaya visual konsisten dengan brand. Pencahayaan hangat, komposisi rapi, ruang kosong di bagian atas, siap posting sosial media. PENTING: jangan gambar huruf, angka, kata, tulisan, label, logo, atau teks apa pun di dalam gambar.`
 
   const [textRes, imageB64] = await Promise.all([
     generateText(textPrompt, env),

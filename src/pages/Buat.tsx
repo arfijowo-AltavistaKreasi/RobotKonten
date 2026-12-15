@@ -51,7 +51,73 @@ export default function Buat() {
     setTimeout(() => setToast(''), 2500)
   }
 
-  const brandImage = async (rawB64: string, tier: string, brand: any): Promise<string> => {
+  const brandImage = async (rawB64: string, tier: string, brand: any, headline: string): Promise<string> => {
+    const drawHeadline = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, text: string, color: string) => {
+      const clean = (text || '')
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (!clean) return
+
+      const maxW = canvas.width * 0.86
+      const fontSize = Math.round(canvas.width * 0.058)
+      const lineH = Math.round(fontSize * 1.22)
+      ctx.font = `800 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`
+
+      const words = clean.split(' ')
+      const lines: string[] = []
+      let line = ''
+      let i = 0
+      for (; i < words.length; i++) {
+        const test = line ? `${line} ${words[i]}` : words[i]
+        if (ctx.measureText(test).width > maxW && line) {
+          lines.push(line)
+          line = words[i]
+          if (lines.length === 3) { i++; break }
+        } else {
+          line = test
+        }
+      }
+      if (line && lines.length < 3) lines.push(line)
+      if (i < words.length && lines.length) {
+        let last = lines[lines.length - 1]
+        while (ctx.measureText(`${last}…`).width > maxW && last.includes(' ')) {
+          last = last.slice(0, last.lastIndexOf(' '))
+        }
+        lines[lines.length - 1] = `${last}…`
+      }
+
+      const pad = Math.round(fontSize * 0.7)
+      const bandH = lines.length * lineH + pad * 2
+      const bandW = maxW + pad * 2
+      const x = (canvas.width - bandW) / 2
+      const y = pad
+      const r = Math.round(fontSize * 0.5)
+
+      const hex = color.replace('#', '')
+      const cr = parseInt(hex.slice(0, 2), 16) || 128
+      const cg = parseInt(hex.slice(2, 4), 16) || 0
+      const cgr = parseInt(hex.slice(4, 6), 16) || 32
+      const lum = (0.299 * cr + 0.587 * cg + 0.114 * cgr) / 255
+      const textColor = lum > 0.6 ? '#1E1B18' : '#FFFFFF'
+
+      ctx.save()
+      ctx.fillStyle = color
+      ctx.globalAlpha = 0.92
+      ctx.beginPath()
+      if (typeof (ctx as any).roundRect === 'function') (ctx as any).roundRect(x, y, bandW, bandH, r)
+      else ctx.rect(x, y, bandW, bandH)
+      ctx.fill()
+      ctx.globalAlpha = 1
+      ctx.fillStyle = textColor
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      lines.forEach((ln, idx) => {
+        ctx.fillText(ln, canvas.width / 2, y + pad + lineH * idx + lineH / 2)
+      })
+      ctx.restore()
+    }
+
     return new Promise((resolve) => {
       const img = new Image()
       img.onload = () => {
@@ -60,6 +126,7 @@ export default function Buat() {
         canvas.height = img.height
         const ctx = canvas.getContext('2d')!
         ctx.drawImage(img, 0, 0)
+        drawHeadline(ctx, canvas, headline, brand?.warna_utama || '#800020')
 
         // logo
         const logoB64 = brand?.logo_base64
@@ -135,7 +202,7 @@ export default function Buat() {
       setResult(data)
 
       // brand canvas
-      const final = await brandImage(data.image_base64, data.tier, brand)
+      const final = await brandImage(data.image_base64, data.tier, brand, topik)
       if (!final) throw new Error('Gagal memproses gambar')
 
       // upload final

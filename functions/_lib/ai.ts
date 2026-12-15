@@ -152,6 +152,7 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
   try {
     const res: any = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
       prompt,
+      negative_prompt: 'text, letters, words, numbers, typography, watermark, logo, signage, caption, poster text',
       width,
       height,
       num_steps: 20,
