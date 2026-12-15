@@ -95,7 +95,8 @@ Hasilkan JSON valid tanpa markdown dengan field:
     textRes.caption = base ? `${base}\n\n${tipsBlock}` : tipsBlock
   }
 
-  const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env)
+  const imageErrors: string[] = []
+  const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env, imageErrors)
 
   const fallbackHeadline = (() => {
     const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
@@ -125,6 +126,6 @@ Hasilkan JSON valid tanpa markdown dengan field:
     promo_headline: promoHeadline,
     image_base64: imageB64,
     mime_type: 'image/png',
-    ...(request.headers.get('x-debug') === '1' ? { debug: textRes.errors || [] } : {}),
+    ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
   })
 }
