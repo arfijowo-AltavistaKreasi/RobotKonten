@@ -3,6 +3,8 @@ import UpgradeModal from '../components/UpgradeModal'
 import { isFreeUnlimited } from '../../shared/quota'
 
 type Ratio = '1:1' | '4:5'
+type BannerStyle = 'maroon' | 'white' | 'none'
+type OverlayPos = 'top' | 'middle' | 'bottom'
 
 interface GenResult {
   tier: string
@@ -12,6 +14,7 @@ interface GenResult {
   caption: string
   hashtags: string
   alt_text: string
+  promo_headline?: string
   image_base64: string
   mime_type: string
 }
@@ -25,6 +28,123 @@ function getBrand() {
 
 function stripB64(s: string) { return s.replace(/^data:[^,]+,/, '') }
 
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Gambar gagal dimuat'))
+    img.src = src
+  })
+}
+
+function autoHeadline(topic: string): string {
+  const clean = topic.replace(/\s+/g, ' ').trim().toUpperCase()
+  if (clean.length <= 34) return clean
+  const cut = clean.slice(0, 34)
+  const sp = cut.lastIndexOf(' ')
+  return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
+}
+
+function contrastColor(bg: string): string {
+  const hex = bg.replace('#', '')
+  const r = parseInt(hex.slice(0, 2), 16) || 128
+  const g = parseInt(hex.slice(2, 4), 16) || 0
+  const b = parseInt(hex.slice(4, 6), 16) || 32
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return lum > 0.6 ? '#1E1B18' : '#FFFFFF'
+}
+
+function drawPromo(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  text: string,
+  style: BannerStyle,
+  pos: OverlayPos,
+) {
+  const clean = (text || '')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!clean || style === 'none') return
+
+  const maxW = canvas.width * 0.84
+  const fontSize = Math.round(canvas.width * 0.056)
+  const lineH = Math.round(fontSize * 1.2)
+  ctx.save()
+  ctx.font = `800 ${fontSize}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+
+  const words = clean.split(' ')
+  const lines: string[] = []
+  let line = ''
+  let i = 0
+  for (; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i]
+    if (ctx.measureText(test).width > maxW && line) {
+      lines.push(line)
+      line = words[i]
+      if (lines.length === 3) { i++; break }
+    } else {
+      line = test
+    }
+  }
+  if (line && lines.length < 3) lines.push(line)
+  if (i < words.length && lines.length) {
+    let last = lines[lines.length - 1]
+    while (ctx.measureText(`${last}…`).width > maxW && last.includes(' ')) {
+      last = last.slice(0, last.lastIndexOf(' '))
+    }
+    lines[lines.length - 1] = `${last}…`
+  }
+
+  const padX = Math.round(fontSize * 0.8)
+  const padY = Math.round(fontSize * 0.65)
+  const bandW = Math.min(canvas.width * 0.92, maxW + padX * 2)
+  const bandH = lines.length * lineH + padY * 2
+  const x = (canvas.width - bandW) / 2
+  let y: number
+  if (pos === 'middle') y = (canvas.height - bandH) / 2
+  else if (pos === 'bottom') y = canvas.height - bandH - Math.round(canvas.height * 0.12)
+  else y = Math.round(canvas.height * 0.05)
+  const r = Math.round(fontSize * 0.45)
+
+  const isWhite = style === 'white'
+  ctx.globalAlpha = isWhite ? 1 : 0.94
+  ctx.fillStyle = isWhite ? 'rgba(255,255,255,0.95)' : '#800020'
+  ctx.beginPath()
+  if (typeof (ctx as any).roundRect === 'function') (ctx as any).roundRect(x, y, bandW, bandH, r)
+  else ctx.rect(x, y, bandW, bandH)
+  ctx.fill()
+  if (isWhite) {
+    ctx.strokeStyle = 'rgba(128,0,32,0.25)'
+    ctx.lineWidth = Math.max(2, canvas.width * 0.003)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+  ctx.fillStyle = isWhite ? '#1E1B18' : contrastColor('#800020')
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  lines.forEach((ln, idx) => {
+    ctx.fillText(ln, canvas.width / 2, y + padY + lineH * idx + lineH / 2)
+  })
+  ctx.restore()
+}
+
+function drawWatermark(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
+  const text = 'Dibuat dengan RobotKonten'
+  const fontSize = Math.max(12, Math.round(canvas.width * 0.028))
+  ctx.save()
+  ctx.font = `${fontSize}px system-ui, sans-serif`
+  const metrics = ctx.measureText(text)
+  const pad = fontSize * 0.6
+  const x = (canvas.width - metrics.width) / 2
+  const y = canvas.height - pad * 1.5
+  ctx.fillStyle = 'rgba(255,255,255,0.85)'
+  ctx.fillRect(x - pad, y - fontSize, metrics.width + pad * 2, fontSize + pad)
+  ctx.fillStyle = 'rgba(128,0,32,0.9)'
+  ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
 export default function Buat() {
   const [topik, setTopik] = useState('')
   const [ratio, setRatio] = useState<Ratio>('1:1')
@@ -33,6 +153,10 @@ export default function Buat() {
   const [result, setResult] = useState<GenResult | null>(null)
   const [finalMediaId, setFinalMediaId] = useState<number | null>(null)
   const [finalB64, setFinalB64] = useState<string>('')
+  const [rawB64, setRawB64] = useState<string>('')
+  const [headline, setHeadline] = useState('')
+  const [bannerStyle, setBannerStyle] = useState<BannerStyle>('maroon')
+  const [overlayPos, setOverlayPos] = useState<OverlayPos>('top')
   const [quota, setQuota] = useState<{ tier: string; used: number; limit: number; remaining: number; unlimited?: boolean } | null>(null)
   const [toast, setToast] = useState('')
   const [showUpgrade, setShowUpgrade] = useState(false)
@@ -51,137 +175,65 @@ export default function Buat() {
     setTimeout(() => setToast(''), 2500)
   }
 
-  const brandImage = async (rawB64: string, tier: string, brand: any, headline: string): Promise<string> => {
-    const drawHeadline = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, text: string, color: string) => {
-      const clean = (text || '')
-        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-      if (!clean) return
+  const compose = async (
+    raw: string,
+    tier: string,
+    brand: any,
+    text: string,
+    style: BannerStyle,
+    pos: OverlayPos,
+  ): Promise<string> => {
+    const canvas = canvasRef.current
+    if (!canvas || !raw) return ''
+    try {
+      const img = await loadImage(`data:image/png;base64,${raw}`)
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return ''
+      ctx.drawImage(img, 0, 0)
+      if (style !== 'none') drawPromo(ctx, canvas, text, style, pos)
 
-      const maxW = canvas.width * 0.86
-      const fontSize = Math.round(canvas.width * 0.058)
-      const lineH = Math.round(fontSize * 1.22)
-      ctx.font = `800 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`
-
-      const words = clean.split(' ')
-      const lines: string[] = []
-      let line = ''
-      let i = 0
-      for (; i < words.length; i++) {
-        const test = line ? `${line} ${words[i]}` : words[i]
-        if (ctx.measureText(test).width > maxW && line) {
-          lines.push(line)
-          line = words[i]
-          if (lines.length === 3) { i++; break }
-        } else {
-          line = test
-        }
+      const logoB64 = brand?.logo_base64
+      if (logoB64) {
+        try {
+          const logo = await loadImage(`data:image/png;base64,${logoB64}`)
+          const maxW = canvas.width * 0.18
+          const maxH = canvas.height * 0.18
+          const scale = Math.min(maxW / logo.width, maxH / logo.height)
+          const w = logo.width * scale
+          const h = logo.height * scale
+          const pad = canvas.width * 0.03
+          const x = canvas.width - w - pad
+          const y = canvas.height - h - pad
+          ctx.fillStyle = 'rgba(255,255,255,0.7)'
+          ctx.fillRect(x - pad * 0.5, y - pad * 0.5, w + pad, h + pad)
+          ctx.drawImage(logo, x, y, w, h)
+        } catch {}
       }
-      if (line && lines.length < 3) lines.push(line)
-      if (i < words.length && lines.length) {
-        let last = lines[lines.length - 1]
-        while (ctx.measureText(`${last}…`).width > maxW && last.includes(' ')) {
-          last = last.slice(0, last.lastIndexOf(' '))
-        }
-        lines[lines.length - 1] = `${last}…`
-      }
 
-      const pad = Math.round(fontSize * 0.7)
-      const bandH = lines.length * lineH + pad * 2
-      const bandW = maxW + pad * 2
-      const x = (canvas.width - bandW) / 2
-      const y = pad
-      const r = Math.round(fontSize * 0.5)
-
-      const hex = color.replace('#', '')
-      const cr = parseInt(hex.slice(0, 2), 16) || 128
-      const cg = parseInt(hex.slice(2, 4), 16) || 0
-      const cgr = parseInt(hex.slice(4, 6), 16) || 32
-      const lum = (0.299 * cr + 0.587 * cg + 0.114 * cgr) / 255
-      const textColor = lum > 0.6 ? '#1E1B18' : '#FFFFFF'
-
-      ctx.save()
-      ctx.fillStyle = color
-      ctx.globalAlpha = 0.92
-      ctx.beginPath()
-      if (typeof (ctx as any).roundRect === 'function') (ctx as any).roundRect(x, y, bandW, bandH, r)
-      else ctx.rect(x, y, bandW, bandH)
-      ctx.fill()
-      ctx.globalAlpha = 1
-      ctx.fillStyle = textColor
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      lines.forEach((ln, idx) => {
-        ctx.fillText(ln, canvas.width / 2, y + pad + lineH * idx + lineH / 2)
-      })
-      ctx.restore()
+      if (tier !== 'PRO') drawWatermark(ctx, canvas)
+      const b64 = stripB64(canvas.toDataURL('image/png'))
+      setFinalB64(b64)
+      return b64
+    } catch {
+      return ''
     }
-
-    return new Promise((resolve) => {
-      const img = new Image()
-      img.onload = () => {
-        const canvas = canvasRef.current!
-        canvas.width = img.width
-        canvas.height = img.height
-        const ctx = canvas.getContext('2d')!
-        ctx.drawImage(img, 0, 0)
-        drawHeadline(ctx, canvas, headline, brand?.warna_utama || '#800020')
-
-        // logo
-        const logoB64 = brand?.logo_base64
-        if (logoB64) {
-          const logo = new Image()
-          logo.onload = () => {
-            const maxW = canvas.width * 0.18
-            const scale = maxW / logo.width
-            const w = logo.width * scale
-            const h = logo.height * scale
-            const pad = canvas.width * 0.03
-            const x = canvas.width - w - pad
-            const y = canvas.height - h - pad
-            // background circle/box
-            ctx.fillStyle = 'rgba(255,255,255,0.7)'
-            ctx.fillRect(x - pad * 0.5, y - pad * 0.5, w + pad, h + pad)
-            ctx.drawImage(logo, x, y, w, h)
-
-            if (tier !== 'PRO') drawWatermark(ctx, canvas)
-            finish()
-          }
-          logo.onerror = () => {
-            if (tier !== 'PRO') drawWatermark(ctx, canvas)
-            finish()
-          }
-          logo.src = `data:image/png;base64,${logoB64}`
-        } else {
-          if (tier !== 'PRO') drawWatermark(ctx, canvas)
-          finish()
-        }
-
-        function drawWatermark(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) {
-          const text = 'Dibuat dengan RobotKonten'
-          const fontSize = Math.max(12, Math.round(canvas.width * 0.028))
-          ctx.font = `${fontSize}px system-ui, sans-serif`
-          ctx.fillStyle = 'rgba(255,255,255,0.85)'
-          const metrics = ctx.measureText(text)
-          const pad = fontSize * 0.6
-          const x = (canvas.width - metrics.width) / 2
-          const y = canvas.height - pad * 1.5
-          ctx.fillRect(x - pad, y - fontSize, metrics.width + pad * 2, fontSize + pad)
-          ctx.fillStyle = 'rgba(128,0,32,0.9)'
-          ctx.fillText(text, x, y)
-        }
-
-        function finish() {
-          const url = canvas.toDataURL('image/png')
-          setFinalB64(stripB64(url))
-          resolve(stripB64(url))
-        }
-      }
-      img.onerror = () => resolve('')
-      img.src = `data:image/png;base64,${rawB64}`
-    })
   }
+
+  useEffect(() => {
+    if (!rawB64 || !result) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      compose(rawB64, result.tier, getBrand(), headline, bannerStyle, overlayPos).then((b64) => {
+        if (!cancelled && !b64) console.error('Gagal render ulang gambar')
+      })
+    }, 120)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [rawB64, headline, bannerStyle, overlayPos, result])
 
   const generate = async () => {
     if (!topik.trim()) { setError('Topik wajib diisi'); return }
@@ -190,6 +242,7 @@ export default function Buat() {
     setResult(null)
     setFinalMediaId(null)
     setFinalB64('')
+    setRawB64('')
     try {
       const brand = getBrand()
       const res = await fetch('/api/generate', {
@@ -200,9 +253,14 @@ export default function Buat() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Gagal generate')
       setResult(data)
+      setRawB64(data.image_base64)
 
-      // brand canvas
-      const final = await brandImage(data.image_base64, data.tier, brand, topik)
+      const hl = (data.promo_headline || autoHeadline(topik)).slice(0, 48)
+      setHeadline(hl)
+      setBannerStyle('maroon')
+      setOverlayPos('top')
+
+      const final = await compose(data.image_base64, data.tier, brand, hl, 'maroon', 'top')
       if (!final) throw new Error('Gagal memproses gambar')
 
       // upload final
@@ -340,10 +398,44 @@ export default function Buat() {
 
       {result && (
         <div className="mt-6 space-y-3">
-          {finalMediaId && (
+          {finalB64 ? (
+            <img src={`data:image/png;base64,${finalB64}`} alt={result.alt_text}
+              className="w-full rounded-2xl border border-stone-200" />
+          ) : finalMediaId ? (
             <img src={`/api/media/${finalMediaId}`} alt={result.alt_text}
               className="w-full rounded-2xl border border-stone-200" />
+          ) : null}
+
+          {rawB64 && (
+            <div className="bg-white rounded-2xl border border-stone-200 p-3 space-y-2">
+              <div className="text-xs font-medium text-stone-700">Teks Promo di Gambar</div>
+              <input value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={48}
+                placeholder="Contoh: JUMAT BERKAH • KOPI 12RB"
+                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#800020]" />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-medium text-stone-500">Posisi</label>
+                  <select value={overlayPos} onChange={(e) => setOverlayPos(e.target.value as OverlayPos)}
+                    className="w-full mt-1 px-2 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#800020]">
+                    <option value="top">Atas</option>
+                    <option value="middle">Tengah</option>
+                    <option value="bottom">Bawah</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-stone-500">Gaya Banner</label>
+                  <select value={bannerStyle} onChange={(e) => setBannerStyle(e.target.value as BannerStyle)}
+                    className="w-full mt-1 px-2 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-[#800020]">
+                    <option value="maroon">Badge Maroon</option>
+                    <option value="white">Putih Minimalis</option>
+                    <option value="none">Tanpa Teks / Foto Bersih</option>
+                  </select>
+                </div>
+              </div>
+              <p className="text-[11px] text-stone-400">Teks ditulis rapi di gambar. Preview berubah langsung. Kosongkan teks untuk foto bersih.</p>
+            </div>
           )}
+
           <div className="bg-white rounded-2xl p-4 border border-stone-200 space-y-2">
             <div className="text-xs font-medium text-stone-500">Caption</div>
             <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.caption}</p>

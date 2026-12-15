@@ -38,17 +38,47 @@ export const onRequestPost: any = async (ctx: any) => {
   const brandName = (brand && brand.nama_brand) || ''
   const warna = (brand && brand.warna_utama) || '#800020'
 
-  const textPrompt = `Kamu adalah asisten konten sosial media UMKM. Buat konten untuk topik: "${topik}".
+  const textPrompt = `Kamu adalah admin sosial media UMKM Indonesia yang ramah dan santai. Buat konten untuk topik: "${topik}".
 Brand: ${brandName}. Brief identitas & gaya: ${brief}. Warna utama: ${warna}.
+
+Aturan caption:
+- Tulis seperti admin UMKM asli: hangat, akrab, conversational, pakai sapaan santai seperti "kamu" atau "kalian".
+- Pakai bahasa Indonesia sehari-hari yang natural. Hindari kata kaku atau formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki".
+- Sebut detail promo dengan jelas dan natural. Contoh: "Khusus order jam 1 siang – 5 sore", "Gratis donat kampung hangat buat 20 pembeli pertama", "Yuk merapat sebelum kehabisan!".
+- Jangan mengarang harga, waktu, atau detail promo yang tidak ada di topik.
+- Caption 2-4 kalimat, siap posting.
+
+Aturan image_prompt:
+- Tulis SATU prompt bahasa Inggris yang sangat deskriptif untuk model gambar.
+- Terjemahkan istilah makanan/produk Indonesia secara akurat ke objek visual Inggris, bukan kata per kata. Contoh: "donat kampung" -> "classic golden-brown sugar-dusted ring donut"; "es kopi susu gula aren" -> "iced palm sugar milk coffee in an unbranded plain transparent plastic cup"; "gorengan" -> "Indonesian fried fritters"; "es teh manis" -> "iced sweet tea in a plain unbranded glass".
+- Jelaskan objek utama, jumlah, tekstur, suhu, dan suasana. Pastikan semua objek yang disebut di topik muncul (contoh: donat kampung harus digambar sebagai donat, bukan buah).
+- Wajib polos tanpa merek: kemasan, cup, atau gelas tanpa logo dan tanpa tulisan.
+- Akhiri dengan: "plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting".
+- Jangan sebut harga, promo, atau ajakan dalam image_prompt.
+
+Aturan promo_headline:
+- Headline promo pendek dan punchy, maksimal 34 karakter, HURUF KAPITAL, boleh pakai "•". Contoh: "JUMAT BERKAH • KOPI 12RB".
+- Ambil inti promo saja. Jangan tambah info yang tidak ada di topik.
+
 Hasilkan JSON valid tanpa markdown dengan field:
-{"caption":"caption menarik dengan ajakan beli","hashtags":"#tag1 #tag2 #tag3","alt_text":"deskripsi gambar untuk aksesibilitas"}`
+{"caption":"...","hashtags":"#tag1 #tag2 #tag3","alt_text":"deskripsi gambar untuk aksesibilitas","image_prompt":"descriptive English visual prompt","promo_headline":"HEADLINE SINGKAT"}`
 
-  const imagePrompt = `Foto produk/promosi profesional TANPA TEKS untuk: ${topik}. ${brief}. Gaya visual konsisten dengan brand. Pencahayaan hangat, komposisi rapi, ruang kosong di bagian atas, siap posting sosial media. PENTING: jangan gambar huruf, angka, kata, tulisan, label, logo, atau teks apa pun di dalam gambar.`
+  const textRes = await generateText(textPrompt, env)
 
-  const [textRes, imageB64] = await Promise.all([
-    generateText(textPrompt, env),
-    generateImage(imagePrompt, ratio || '1:1', env),
-  ])
+  const fallbackImagePrompt = `Professional commercial food photography of the product described here: ${topik}. Accurate visual objects, plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting.`
+  const baseImagePrompt = textRes.image_prompt || fallbackImagePrompt
+  const imagePrompt = `${baseImagePrompt}\n\nSTRICT: plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting.`
+
+  const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env)
+
+  const fallbackHeadline = (() => {
+    const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
+    if (clean.length <= 34) return clean
+    const cut = clean.slice(0, 34)
+    const sp = cut.lastIndexOf(' ')
+    return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
+  })()
+  const promoHeadline = (textRes.promo_headline || fallbackHeadline).slice(0, 48)
 
   // increment quota
   await env.DB.prepare(
@@ -66,6 +96,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
     caption: textRes.caption,
     hashtags: textRes.hashtags,
     alt_text: textRes.alt_text,
+    promo_headline: promoHeadline,
     image_base64: imageB64,
     mime_type: 'image/png',
   })

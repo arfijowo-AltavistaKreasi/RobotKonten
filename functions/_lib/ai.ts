@@ -36,7 +36,15 @@ export function dimsForRatio(ratio: string): { width: number; height: number } {
   return { width: 1024, height: 1024 }
 }
 
-export async function generateText(prompt: string, env: any): Promise<{ caption: string; hashtags: string; alt_text: string }> {
+export interface TextResult {
+  caption: string
+  hashtags: string
+  alt_text: string
+  image_prompt: string
+  promo_headline: string
+}
+
+export async function generateText(prompt: string, env: any): Promise<TextResult> {
   // 1. Gemini
   if (env.API_KEY_GEMINI) {
     try {
@@ -107,10 +115,12 @@ export async function generateText(prompt: string, env: any): Promise<{ caption:
     caption: 'Caption otomatis tidak tersedia saat ini. Silakan coba lagi.',
     hashtags: '#RobotKonten',
     alt_text: 'Gambar konten sosial media.',
+    image_prompt: '',
+    promo_headline: '',
   }
 }
 
-function parseText(raw: string): { caption: string; hashtags: string; alt_text: string } {
+function parseText(raw: string): TextResult {
   const m = raw.match(/\{[\s\S]*\}/)
   let obj: any = null
   if (m) {
@@ -121,10 +131,18 @@ function parseText(raw: string): { caption: string; hashtags: string; alt_text: 
       caption: String(obj.caption || '').trim(),
       hashtags: String(obj.hashtags || '').trim(),
       alt_text: String(obj.alt_text || '').trim(),
+      image_prompt: String(obj.image_prompt || '').trim(),
+      promo_headline: String(obj.promo_headline || '').trim(),
     }
   }
   // fallback: treat whole text as caption
-  return { caption: raw.trim(), hashtags: '#RobotKonten', alt_text: 'Gambar konten sosial media.' }
+  return {
+    caption: raw.trim(),
+    hashtags: '#RobotKonten',
+    alt_text: 'Gambar konten sosial media.',
+    image_prompt: '',
+    promo_headline: '',
+  }
 }
 
 function errText(e: unknown): string {
@@ -152,7 +170,7 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
   try {
     const res: any = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
       prompt,
-      negative_prompt: 'text, letters, words, numbers, typography, watermark, logo, signage, caption, poster text',
+      negative_prompt: 'text, letters, words, numbers, typography, watermark, logo, brand name, fake label, signage, caption, poster text',
       width,
       height,
       num_steps: 20,
