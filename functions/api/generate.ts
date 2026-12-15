@@ -38,40 +38,62 @@ export const onRequestPost: any = async (ctx: any) => {
   const brandName = (brand && brand.nama_brand) || ''
   const warna = (brand && brand.warna_utama) || '#800020'
 
-  const textPrompt = `Kamu adalah admin sosial media UMKM Indonesia yang ramah dan santai. Buat konten untuk topik: "${topik}".
+  const textPrompt = `Kamu adalah strategist sosial media UMKM Indonesia level atas (pro copywriter). Buat konten untuk topik: "${topik}".
 Brand: ${brandName}. Brief identitas & gaya: ${brief}. Warna utama: ${warna}.
 
-Aturan caption:
-- Tulis seperti admin UMKM asli: hangat, akrab, conversational, pakai sapaan santai seperti "kamu" atau "kalian".
-- Pakai bahasa Indonesia sehari-hari yang natural. Hindari kata kaku atau formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki".
-- Sebut detail promo dengan jelas dan natural. Contoh: "Khusus order jam 1 siang – 5 sore", "Gratis donat kampung hangat buat 20 pembeli pertama", "Yuk merapat sebelum kehabisan!".
-- Tulis kalimat yang wajar dan enak dibaca. Jangan membalik urutan kata atau memakai frasa aneh seperti "seru-seru kehabisan".
-- Pakai sapaan "Hai" atau langsung ke promo; jangan pakai "Hey".
+Aturan caption (standar profesional siap posting):
+- Tulis seperti copywriter IG/TikTok UMKM terbaik: hangat, akrab, conversational, pakai sapaan santai "kamu" atau "kalian".
+- Struktur caption:
+  1) Hook scroll-stopping di baris pertama (1 kalimat pendek yang bikin berhenti scroll, boleh pakai emoji).
+  2) Baris kosong, lalu highlight promo, tiap poin dipisah baris baru dengan emoji (misal 🧋, 🍩, ⏰, 💸).
+  3) Baris kosong, lalu CTA natural, contoh: "Tag teman ngopi kamu!" atau "Yuk mampir sebelum kehabisan!".
+  4) Baris kosong, lalu "[NAMA KEDAI / ALAMAT]".
+- WAJIB gunakan line break ganda (\n\n) antar bagian dan \n untuk daftar poin. Jangan menumpuk semua teks dalam satu paragraf.
+- Bahasa Indonesia sehari-hari yang natural dan enak dibaca. Hindari kata kaku/formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki". Jangan pakai "Hey".
 - Jangan mengarang harga, waktu, atau detail promo yang tidak ada di topik.
-- Caption 2-4 kalimat, siap posting.
+- Jangan menulis hashtag di dalam caption; taruh di field hashtags.
 
-Aturan image_prompt:
-- Tulis SATU prompt bahasa Inggris yang sangat deskriptif untuk model gambar.
-- Terjemahkan istilah makanan/produk Indonesia secara akurat ke objek visual Inggris, bukan kata per kata. Contoh: "donat kampung" -> "classic golden-brown sugar-dusted ring donut"; "es kopi susu gula aren" -> "iced palm sugar milk coffee in an unbranded plain transparent plastic cup"; "gorengan" -> "Indonesian fried fritters"; "es teh manis" -> "iced sweet tea in a plain unbranded glass".
-- Jelaskan objek utama, jumlah, tekstur, suhu, dan suasana. Pastikan semua objek yang disebut di topik muncul (contoh: donat kampung harus digambar sebagai donat, bukan buah).
-- Wajib polos tanpa merek: kemasan, cup, atau gelas punya permukaan kosong polos, tanpa logo, tanpa cetakan, dan tanpa tulisan apa pun.
-- Letakkan setiap objek secara wajar di meja atau piring. Jangan menumpuk makanan di atas cup atau gelas.
-- Akhiri dengan: "plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting".
+Aturan hashtags:
+- 5-7 hashtag relevan berbahasa Indonesia, dipisah spasi. Kombinasi: hashtag promo/kuliner lokal, jenis produk, dan hashtag UMKM. Contoh: #jumatberkah #kopisusu #kulinerlokalsemarang #umkmindonesia #promokopi #ngopidulu.
+
+Aturan tips:
+- Tulis 1 kalimat saran posting yang singkat dan actionable untuk admin UMKM, tanpa emoji di awal. Contoh: "Posting jam 11.30 siang saat orang mulai cari makan, tambahkan lokasi kedai biar mudah ditemukan.".
+
+Aturan image_prompt (untuk fotografi komersial studio-grade):
+- Tulis SATU prompt bahasa Inggris yang sangat detail dan menggugah selera (appetizing), seperti brief fotografer produk profesional.
+- Terjemahkan SETIAP item di topik ke objek visual Inggris yang akurat, bukan kata per kata. Contoh pemetaan:
+  * "es kopi susu gula aren" -> "a tall clear unbranded glass of iced palm sugar milk coffee with rich coffee-milk swirls and visible ice cubes"
+  * "donat kampung hangat" -> "a small ceramic plate of warm golden-brown sugar-dusted traditional ring donuts with gentle steam"
+  * "gorengan" -> "a plate of Indonesian golden fried fritters"
+  * "es teh manis" -> "a tall plain glass of iced sweet tea"
+- SEMUA item yang disebut di topik WAJIB muncul sebagai objek nyata. Jangan ada yang hilang atau tertukar (donat harus donat, bukan buah).
+- Tetapkan satu adegan realistis: letakkan objek utama di atas meja kayu hangat cafe (warm wooden cafe table), pencahayaan jendela alami lembut (soft natural window light), latar belakang cafe bokeh, sudut 45 derajat, foto dengan lensa 85mm, shallow depth of field, tekstur makanan terlihat nyata (uap lembut, gula halus, tetesan embun di gelas).
+- Hasilkan setara contoh ini untuk topik di atas: "Commercial food photography: a tall clear unbranded glass of iced palm sugar milk coffee with rich coffee-milk swirls next to a small ceramic plate of warm golden-brown sugar-dusted traditional ring donuts with gentle steam, on a warm wooden cafe table, soft natural window light, cozy bokeh cafe background, 45-degree angle, 85mm lens, shallow depth of field, photorealistic, highly detailed textures".
+- Wajib polos tanpa merek: semua gelas, botol, cup, bungkus, piring, dan kemasan kosong tanpa logo, tanpa cetakan, tanpa label.
+- JANGAN pernah minta teks, tulisan, huruf, angka, caption, harga, poster, atau watermark di dalam foto.
 - Jangan sebut harga, promo, atau ajakan dalam image_prompt.
+- Akhiri image_prompt dengan: "photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging".
 
 Aturan promo_headline:
 - Headline promo pendek dan punchy, maksimal 34 karakter, HURUF KAPITAL, boleh pakai "•". Contoh: "JUMAT BERKAH • KOPI 12RB".
 - Ambil inti promo saja. Jangan tambah info yang tidak ada di topik.
 
 Hasilkan JSON valid tanpa markdown dengan field:
-{"caption":"...","hashtags":"#tag1 #tag2 #tag3","alt_text":"deskripsi gambar untuk aksesibilitas","image_prompt":"descriptive English visual prompt","promo_headline":"HEADLINE SINGKAT"}`
+{"caption":"...","hashtags":"#tag1 #tag2 #tag3 #tag4 #tag5","alt_text":"deskripsi gambar untuk aksesibilitas","image_prompt":"detailed English commercial photography prompt","promo_headline":"HEADLINE SINGKAT","tips":"1 kalimat saran posting"}`
 
   const textRes = await generateText(textPrompt, env)
 
-  const fallbackImagePrompt = `Professional commercial food photography of the product described here: ${topik}. Accurate visual objects, plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting.`
+  const fallbackImagePrompt = `Photorealistic commercial food photography of: ${topik}. Real appetizing food and drinks arranged naturally on a warm wooden cafe table, soft natural window light, cozy bokeh cafe background, 85mm lens, shallow depth of field, rich realistic textures.`
   const baseImagePrompt = textRes.image_prompt || fallbackImagePrompt
-  const cleanConstraints = 'plain unbranded packaging, no text, no brand label, no typography, no letters, no watermark, clean commercial food photography, natural cafe lighting'
-  const imagePrompt = `Clean commercial food photo. Every cup, bottle, wrapper, and package is completely blank with zero printed words, zero lettering, and zero logo. ${baseImagePrompt}. ${cleanConstraints}.`
+  const cleanConstraints = 'photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging'
+  const imagePrompt = `Photorealistic commercial food photo. Every cup, bottle, wrapper, plate, and package is completely blank with zero printed words, zero lettering, and zero logo. No text, no words, no letters, no labels, no watermark, no signage anywhere in the image. ${baseImagePrompt}. ${cleanConstraints}.`
+
+  // Append the posting tip to the caption as a clean closing section.
+  if (textRes.tips && !/tips posting/i.test(textRes.caption)) {
+    const base = textRes.caption.replace(/\s+$/, '')
+    const tipsBlock = `💡 Tips Posting: ${textRes.tips}`
+    textRes.caption = base ? `${base}\n\n${tipsBlock}` : tipsBlock
+  }
 
   const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env)
 
