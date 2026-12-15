@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 interface ContentDay {
   day: number
@@ -33,7 +33,7 @@ export default function Jadwal() {
 
   const [topics, setTopics] = useState<string[]>(Array(31).fill(''))
   const [pasteText, setPasteText] = useState('')
-  const [days, setDays] = useState<ContentDay[]>([])
+  const [dayStatus, setDayStatus] = useState<Record<number, Partial<ContentDay>>>({})
   const [reminderTime, setReminderTime] = useState('17:00')
   const [customTime, setCustomTime] = useState('')
   const [pushStatus, setPushStatus] = useState('')
@@ -43,19 +43,15 @@ export default function Jadwal() {
   const [showUpgrade, setShowUpgrade] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
-  useEffect(() => {
+  const days = useMemo<ContentDay[]>(() => {
     const arr: ContentDay[] = []
     for (let d = 1; d <= dim; d++) {
       const date = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-      arr.push({ day: d, date, topic: topics[d] || '', status: 'idle' })
+      const st = dayStatus[d] || {}
+      arr.push({ day: d, date, topic: topics[d] || '', status: 'idle', ...st })
     }
-    setDays(arr)
-  }, [year, month, dim])
-
-  // sync topics into days
-  useEffect(() => {
-    setDays((prev) => prev.map((x) => ({ ...x, topic: topics[x.day] || x.topic })))
-  }, [topics])
+    return arr
+  }, [year, month, dim, topics, dayStatus])
 
   const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2500) }
 
@@ -163,7 +159,7 @@ export default function Jadwal() {
       const topic = topics[d]?.trim()
       if (!topic) continue
       setProgressText(`Meracik Hari ke-${d - start + 1}/5...`)
-      setDays((prev) => prev.map((x) => x.day === d ? { ...x, status: 'processing', progress: `Meracik ${d}` } : x))
+      setDayStatus((prev) => ({ ...prev, [d]: { ...(prev[d] || {}), status: 'processing', progress: `Meracik ${d}` } }))
       try {
         const r = await fetch('/api/generate', {
           method: 'POST',
@@ -197,11 +193,9 @@ export default function Jadwal() {
             tanggal_jadwal: date,
           }),
         })
-        setDays((prev) => prev.map((x) => x.day === d ? {
-          ...x, status: 'done', mediaId: mid, caption: data.caption, hashtags: data.hashtags, alt_text: data.alt_text, finalB64: final,
-        } : x))
+        setDayStatus((prev) => ({ ...prev, [d]: { ...(prev[d] || {}), status: 'done', mediaId: mid, caption: data.caption, hashtags: data.hashtags, alt_text: data.alt_text, finalB64: final } }))
       } catch (e) {
-        setDays((prev) => prev.map((x) => x.day === d ? { ...x, status: 'error', progress: e instanceof Error ? e.message : 'Gagal' } : x))
+        setDayStatus((prev) => ({ ...prev, [d]: { ...(prev[d] || {}), status: 'error', progress: e instanceof Error ? e.message : 'Gagal' } }))
       }
     }
     setProcessingBatch(null)
