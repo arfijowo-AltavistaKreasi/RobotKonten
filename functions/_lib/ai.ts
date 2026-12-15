@@ -67,8 +67,9 @@ const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
 // NVIDIA NIM hosted API (paid key). flux.1-dev is retired (HTTP 410 since 6 Dec 2026).
 const NVIDIA_IMAGE_MODELS = [
-  { id: 'black-forest-labs/flux.3-image-klein', maxPrompt: 2000, steps: 50 },
-  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 10000, steps: 4 },
+  { id: 'black-forest-labs/flux-3-image-klein', maxPrompt: 2000, steps: 50 },
+  // Hosted flux.2-klein-4b rejects prompts longer than 800 characters (HTTP 422).
+  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 800, steps: 4 },
 ]
 // FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
 const WORKERS_IMAGE_MODELS = [
