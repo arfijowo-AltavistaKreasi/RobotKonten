@@ -97,8 +97,8 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           const body = (await r.text().catch(() => '')).slice(0, 400)
           errs.push(`gemini ${model} HTTP ${r.status}: ${body}`)
           console.error(`generateText: Gemini ${model} HTTP`, r.status, body)
-          // Try the next Gemini model only when this model ID is not available.
-          if (r.status === 404 || r.status === 400) continue
+          // Try the next Gemini model when this model ID is missing or rate-limited.
+          if (r.status === 404 || r.status === 400 || r.status === 429 || r.status === 503) continue
           break
         }
       } catch (e) {
@@ -270,8 +270,8 @@ async function geminiImage(prompt: string, ratio: string, apiKey: string, errs: 
         const body = (await r.text().catch(() => '')).slice(0, 600)
         errs.push(`gemini-image ${model} HTTP ${r.status}: ${body}`)
         console.error(`generateImage: Gemini ${model} HTTP`, r.status, body)
-        // Try the next Gemini image model only when this model ID is missing.
-        if (r.status === 404) continue
+        // Try the next Gemini image model when this model ID is missing or rate-limited.
+        if (r.status === 404 || r.status === 429 || r.status === 503) continue
         return { b64: '', model: '' }
       }
       const d: any = await r.json()
