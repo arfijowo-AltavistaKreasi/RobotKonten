@@ -62,8 +62,11 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
         method: 'POST',
         headers: { 'x-goog-api-key': env.API_KEY_GEMINI, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.8 },
+        }),
+        signal: AbortSignal.timeout(40000),
       })
       if (r.ok) {
         const d: any = await r.json()
@@ -87,7 +90,7 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           messages: [{ role: 'user', content: prompt }],
           temperature: 0.7,
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(25000),
       })
       if (r.ok) {
         const d: any = await r.json()
@@ -109,7 +112,7 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           model: 'openrouter/free',
           messages: [{ role: 'user', content: prompt }],
         }),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(25000),
       })
       if (r.ok) {
         const d: any = await r.json()
@@ -125,7 +128,7 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
   try {
     const res: any = await withTimeout(Promise.resolve(env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
       messages: [{ role: 'user', content: prompt }],
-    })), 15000, 'Workers AI text')
+    })), 25000, 'Workers AI text')
     const t = res?.response || res?.result?.response
     if (t) { console.log('generateText: provider=workers-ai'); return parseText(t) }
   } catch (e) { console.error('generateText: Workers AI failed:', errText(e)) }
@@ -145,7 +148,19 @@ function parseText(raw: string): TextResult {
   const m = raw.match(/\{[\s\S]*\}/)
   let obj: any = null
   if (m) {
-    try { obj = JSON.parse(m[0]) } catch {}
+    try { obj = JSON.parse(m[0]) } catch {
+      // Some models put raw line breaks inside JSON strings; escape control chars and retry.
+      try {
+        let safe = ''
+        for (let i = 0; i < m[0].length; i++) {
+          const ch = m[0][i]
+          const code = m[0].charCodeAt(i)
+          if (code < 32) safe += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : ' '
+          else safe += ch
+        }
+        obj = JSON.parse(safe)
+      } catch {}
+    }
   }
   if (obj) {
     return {
@@ -186,6 +201,7 @@ async function geminiImage(prompt: string, ratio: string, apiKey: string): Promi
     signal: AbortSignal.timeout(20000),
   })
   let r = await call({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio } })
+  // Gemini image normally finishes in ~5-10s; the 20s abort leaves margin before the flux fallback.
   if (!r.ok && r.status === 400) {
     const body = await r.text().catch(() => '')
     console.error('generateImage: Gemini image HTTP 400 with imageConfig, retrying without it:', body.slice(0, 500))
