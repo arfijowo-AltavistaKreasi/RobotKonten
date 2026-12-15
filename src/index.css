@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+:root {
+  --burgundy: #800020;
+  --burgundy-dark: #5A0016;
+  --burgundy-light: #9B1134;
+  --bg: #FDFBF9;
+  --text: #1E1B18;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
