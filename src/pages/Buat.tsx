@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import UpgradeModal from '../components/UpgradeModal'
+import { isFreeUnlimited } from '../../shared/quota'
 
 type Ratio = '1:1' | '4:5'
 
@@ -32,7 +33,7 @@ export default function Buat() {
   const [result, setResult] = useState<GenResult | null>(null)
   const [finalMediaId, setFinalMediaId] = useState<number | null>(null)
   const [finalB64, setFinalB64] = useState<string>('')
-  const [quota, setQuota] = useState<{ tier: string; used: number; limit: number; remaining: number } | null>(null)
+  const [quota, setQuota] = useState<{ tier: string; used: number; limit: number; remaining: number; unlimited?: boolean } | null>(null)
   const [toast, setToast] = useState('')
   const [showUpgrade, setShowUpgrade] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -213,7 +214,9 @@ export default function Buat() {
     } catch {}
   }
 
-  const quotaExhausted = quota && quota.remaining <= 0
+  const [freeUnlimitedNow] = useState(() => isFreeUnlimited())
+  const quotaUnlimited = quota?.unlimited === true || (quota?.tier !== 'PRO' && freeUnlimitedNow)
+  const quotaExhausted = quota && !quotaUnlimited && quota.remaining <= 0
 
   return (
     <div className="max-w-md mx-auto px-4 pt-6">
@@ -222,9 +225,19 @@ export default function Buat() {
 
       {quota && (
         <div className="mb-3 text-xs bg-white rounded-2xl border border-stone-200 p-3 flex justify-between">
-          <span className="text-stone-600">Sisa Kuota Hari Ini</span>
-          <span className="font-semibold text-[#800020]">{quota.remaining} / {quota.limit} Konten</span>
+          <span className="text-stone-600">{quotaUnlimited ? 'Kuota Hari Ini' : 'Sisa Kuota Hari Ini'}</span>
+          {quotaUnlimited ? (
+            <span className="font-semibold text-[#800020]">Unlimited s/d 20 Des 2026</span>
+          ) : (
+            <span className="font-semibold text-[#800020]">{quota.remaining} / {quota.limit} Konten</span>
+          )}
         </div>
+      )}
+
+      {quotaUnlimited && (
+        <p className="text-[11px] text-stone-500 -mt-1 mb-3">
+          Gratis unlimited aktif sampai 20 Desember 2026 (WIB). Mulai 21 Desember 2026 kembali ke 3 konten/hari.
+        </p>
       )}
 
       {quotaExhausted ? (

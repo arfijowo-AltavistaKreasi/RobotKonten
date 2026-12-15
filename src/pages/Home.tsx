@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import UpgradeModal from '../components/UpgradeModal'
+import { isFreeUnlimited } from '../../shared/quota'
 
 export default function Home() {
   const [open, setOpen] = useState(false)
+  const [freeUnlimited] = useState(() => isFreeUnlimited())
   return (
     <div className="max-w-md mx-auto px-4 pt-6">
       <section className="text-center">
@@ -21,7 +23,7 @@ export default function Home() {
             to="/buat"
             className="bg-[#800020] text-white font-semibold py-3 rounded-2xl hover:bg-[#5A0016] transition"
           >
-            Mulai Gratis (3 Konten/Hari) →
+            {freeUnlimited ? 'Mulai Gratis (Unlimited s/d 20 Des 2026) →' : 'Mulai Gratis (3 Konten/Hari) →'}
           </Link>
           <Link
             to="/jadwal"
@@ -59,7 +61,11 @@ export default function Home() {
           <div className="bg-white rounded-2xl p-4 border border-stone-200">
             <div className="font-bold text-[#1E1B18]">Tier FREE (Gratis Selamanya)</div>
             <ul className="text-xs text-stone-600 mt-2 space-y-1 list-disc list-inside">
-              <li>Maksimal 3 konten/hari</li>
+              {freeUnlimited ? (
+                <li>Unlimited konten/hari sampai 20 Des 2026 (WIB), lalu kembali maksimal 3 konten/hari mulai 21 Des 2026</li>
+              ) : (
+                <li>Maksimal 3 konten/hari</li>
+              )}
               <li>1 profil Brand DNA di browser</li>
               <li>Watermark kecil RobotKonten di sudut gambar</li>
             </ul>

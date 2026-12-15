@@ -1,4 +1,5 @@
 import { ensureSchema, json } from '../_lib/db'
+import { FREE_DAILY_LIMIT, FREE_UNLIMITED_UNTIL, isFreeUnlimited } from '../../shared/quota'
 
 function today(): string { return new Date().toISOString().slice(0, 10) }
 
@@ -17,9 +18,18 @@ export const onRequestGet: any = async (ctx: any) => {
   const identifier = userId ? `u:${userId}` : `ip:${ip}`
   const tier = await getTier(env.DB, userId)
   const isPro = tier === 'PRO'
-  const limit = isPro ? 250 : 3
+  const unlimited = !isPro && isFreeUnlimited()
+  const limit = isPro ? 250 : FREE_DAILY_LIMIT
   const date = isPro ? new Date().toISOString().slice(0, 7) : today()
   const row: any = await env.DB.prepare('SELECT count FROM usage WHERE identifier = ? AND date = ?').bind(identifier, date).first()
   const used = row?.count || 0
-  return json({ tier, used, limit, remaining: Math.max(0, limit - used) })
+  const remaining = unlimited ? limit : Math.max(0, limit - used)
+  return json({
+    tier,
+    used,
+    limit,
+    remaining,
+    unlimited,
+    promoUntil: unlimited ? FREE_UNLIMITED_UNTIL : null,
+  })
 }
