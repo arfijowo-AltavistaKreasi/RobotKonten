@@ -82,8 +82,9 @@ export default {
     }
     // assets with SPA fallback
     const assetRes = await env.ASSETS.fetch(request)
-    if (assetRes.status === 404) {
-      return env.ASSETS.fetch(new Request(new URL('/index.html', request.url), request))
+    if (!assetRes.ok) {
+      const indexRes = await env.ASSETS.fetch(new Request(new URL('/index.html', request.url)))
+      return indexRes
     }
     return assetRes
   },
