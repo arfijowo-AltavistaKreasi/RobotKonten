@@ -45,6 +45,8 @@ Aturan caption:
 - Tulis seperti admin UMKM asli: hangat, akrab, conversational, pakai sapaan santai seperti "kamu" atau "kalian".
 - Pakai bahasa Indonesia sehari-hari yang natural. Hindari kata kaku atau formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki".
 - Sebut detail promo dengan jelas dan natural. Contoh: "Khusus order jam 1 siang – 5 sore", "Gratis donat kampung hangat buat 20 pembeli pertama", "Yuk merapat sebelum kehabisan!".
+- Tulis kalimat yang wajar dan enak dibaca. Jangan membalik urutan kata atau memakai frasa aneh seperti "seru-seru kehabisan".
+- Pakai sapaan "Hai" atau langsung ke promo; jangan pakai "Hey".
 - Jangan mengarang harga, waktu, atau detail promo yang tidak ada di topik.
 - Caption 2-4 kalimat, siap posting.
 
