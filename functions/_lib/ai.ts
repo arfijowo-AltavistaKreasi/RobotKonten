@@ -66,7 +66,30 @@ const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
 const GEMINI_IMAGE_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-2.5-flash-image']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
-const WORKERS_IMAGE_MODELS = ['@cf/black-forest-labs/flux-1-schnell', '@cf/stabilityai/stable-diffusion-xl-base-1.0']
+// FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
+const WORKERS_IMAGE_MODELS = [
+  '@cf/black-forest-labs/flux-2-klein-9b',
+  '@cf/black-forest-labs/flux-2-klein-4b',
+  '@cf/black-forest-labs/flux-1-schnell',
+]
+
+async function workersAiImage(model: string, prompt: string, width: number, height: number, env: any): Promise<any> {
+  if (model.includes('flux-2-')) {
+    const form = new FormData()
+    form.append('prompt', prompt)
+    form.append('width', String(width))
+    form.append('height', String(height))
+    form.append('guidance', '3.5')
+    const formResponse = new Response(form)
+    return env.AI.run(model, {
+      multipart: {
+        body: formResponse.body,
+        contentType: formResponse.headers.get('content-type') || 'multipart/form-data',
+      },
+    })
+  }
+  return env.AI.run(model, { prompt, steps: 4 })
+}
 
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
   const errs: string[] = []
@@ -307,27 +330,17 @@ export async function generateImage(prompt: string, ratio: string, env: any, err
     console.error('generateImage: provider=gemini skipped (API_KEY_GEMINI not set), using workers-ai')
   }
 
-  // 2. FALLBACK: Workers AI (flux is text-only prompt with { prompt, steps }; SDXL returns a ReadableStream)
+  // 2. FALLBACK: Workers AI. FLUX.2 klein (multipart) gives the best quality; flux-1-schnell is last.
   for (const model of WORKERS_IMAGE_MODELS) {
     try {
-      const payload: any = model.includes('stable-diffusion')
-        ? {
-            prompt,
-            negative_prompt: 'text, letters, words, numbers, typography, watermark, logo, brand name, fake label, signage, caption, poster text',
-            width,
-            height,
-            num_steps: 20,
-            guidance: 7.5,
-          }
-        : { prompt, steps: 4 }
-      const res: any = await withTimeout(Promise.resolve(env.AI.run(model, payload)), 30000, `Workers AI ${model}`)
+      const res: any = await withTimeout(Promise.resolve(workersAiImage(model, prompt, width, height, env)), 45000, `Workers AI ${model}`)
       const b64 = res?.image || res?.result?.image || res?.response?.image || await readStreamToB64(res)
       if (b64 && typeof b64 === 'string' && b64.length > 100) {
         console.log(`generateImage: provider=workers-ai model=${model}`)
         return b64
       }
       errs.push(`workers-ai-image ${model}: no image data`)
-      console.error(`generateImage: Workers AI ${model} returned no image`, JSON.stringify(res).slice(0, 500))
+      console.error(`generateImage: Workers AI ${model} returned no image`, JSON.stringify(res)?.slice(0, 500))
     } catch (e) {
       errs.push(`workers-ai-image ${model}: ${errText(e)}`)
       console.error(`generateImage: Workers AI ${model} failed:`, errText(e))
