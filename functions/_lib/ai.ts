@@ -136,8 +136,9 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
       prompt,
       num_steps: 4,
     })
-    const b64 = await readStreamToB64(res)
-    if (b64 && b64.length > 100) return b64
+    const b64 = res?.image || res?.result?.image || res?.response?.image || await readStreamToB64(res)
+    if (b64 && typeof b64 === 'string' && b64.length > 100) return b64
+    console.error('generateImage: Workers AI flux returned no image', JSON.stringify(res).slice(0, 500))
   } catch (e) {
     console.error('generateImage: Workers AI flux failed', e)
   }
