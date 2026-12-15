@@ -145,7 +145,7 @@ export default function Jadwal() {
         }
       }
       img.onerror = () => resolve('')
-      img.src = `data:image/png;base64,${rawB64}`
+      img.src = `data:${rawB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${rawB64}`
     })
   }
 

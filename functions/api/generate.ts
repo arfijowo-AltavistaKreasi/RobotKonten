@@ -98,6 +98,8 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   const imageErrors: string[] = []
   const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env, imageErrors)
+  // NVIDIA returns JPEG bytes, Workers AI returns PNG. Detect from the base64 prefix.
+  const imageMime = imageB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
 
   const fallbackHeadline = (() => {
     const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
@@ -126,7 +128,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
     alt_text: textRes.alt_text,
     promo_headline: promoHeadline,
     image_base64: imageB64,
-    mime_type: 'image/png',
+    mime_type: imageMime,
     ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
   })
 }

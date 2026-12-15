@@ -63,9 +63,13 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 // Model IDs verified active as of December 2026. Old IDs (gemini-2.5-flash,
 // llama-3.3-70b-versatile, @cf/meta/llama-3.1-8b-instruct) are retired.
 const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
-const GEMINI_IMAGE_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-2.5-flash-image']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
+// NVIDIA NIM hosted API (paid key). flux.1-dev is retired (HTTP 410 since 6 Dec 2026).
+const NVIDIA_IMAGE_MODELS = [
+  { id: 'black-forest-labs/flux.3-image-klein', maxPrompt: 2000, steps: 50 },
+  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 10000, steps: 4 },
+]
 // FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
 const WORKERS_IMAGE_MODELS = [
   '@cf/black-forest-labs/flux-2-klein-9b',
@@ -298,46 +302,50 @@ function parseText(raw: string): TextResult {
   }
 }
 
-async function geminiImage(prompt: string, ratio: string, apiKey: string, errs: string[]): Promise<{ b64: string; model: string }> {
-  const aspectRatio = ratio === '4:5' ? '4:5' : '1:1'
-  for (const model of GEMINI_IMAGE_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`
-    const call = (generationConfig: any) => fetch(url, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig,
-      }),
-      signal: AbortSignal.timeout(20000),
-    })
+async function nvidiaImage(
+  prompt: string,
+  ratio: string,
+  apiKey: string,
+  errs: string[],
+): Promise<{ b64: string; model: string }> {
+  const width = 1024
+  const height = ratio === '4:5' ? 1280 : 1024
+  for (const model of NVIDIA_IMAGE_MODELS) {
     try {
-      let r = await call({ responseModalities: ['IMAGE'], imageConfig: { aspectRatio } })
-      if (!r.ok && r.status === 400) {
-        const body = await r.text().catch(() => '')
-        console.error(`generateImage: Gemini ${model} HTTP 400 with imageConfig, retrying without it:`, body.slice(0, 500))
-        r = await call({ responseModalities: ['TEXT', 'IMAGE'] })
-      }
+      const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${model.id}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        signal: AbortSignal.timeout(50000),
+        body: JSON.stringify({
+          prompt: prompt.slice(0, model.maxPrompt),
+          mode: 'Image Generation',
+          width,
+          height,
+          seed: 0,
+          steps: model.steps,
+        }),
+      })
       if (!r.ok) {
-        const body = (await r.text().catch(() => '')).slice(0, 600)
-        errs.push(`gemini-image ${model} HTTP ${r.status}: ${body}`)
-        console.error(`generateImage: Gemini ${model} HTTP`, r.status, body)
-        // Try the next Gemini image model when this model ID is missing or rate-limited.
-        if (r.status === 404 || r.status === 429 || r.status === 503) continue
-        return { b64: '', model: '' }
+        const body = (await r.text().catch(() => '')).slice(0, 500)
+        errs.push(`nvidia-image ${model.id} HTTP ${r.status}: ${body}`)
+        console.error(`generateImage: NVIDIA ${model.id} HTTP`, r.status, body)
+        continue
       }
       const d: any = await r.json()
-      const parts: any[] = d?.candidates?.[0]?.content?.parts || []
-      const imgPart = parts.find((p) => p?.inlineData?.data)
-      const b64 = imgPart?.inlineData?.data
-      if (b64 && typeof b64 === 'string' && b64.length > 100) return { b64, model }
-      errs.push(`gemini-image ${model}: no image data in response`)
-      console.error(`generateImage: Gemini ${model} returned no image data`, JSON.stringify(d).slice(0, 600))
-      return { b64: '', model: '' }
+      const artifact = d?.artifacts?.[0]
+      const b64 = artifact?.base64
+      if (b64 && typeof b64 === 'string' && b64.length > 100 && (!artifact.finishReason || artifact.finishReason === 'SUCCESS')) {
+        return { b64, model: model.id }
+      }
+      errs.push(`nvidia-image ${model.id}: no image data (finishReason=${artifact?.finishReason || 'none'})`)
+      console.error(`generateImage: NVIDIA ${model.id} returned no usable image`, JSON.stringify(d).slice(0, 500))
     } catch (e) {
-      errs.push(`gemini-image ${model}: ${errText(e)}`)
-      console.error(`generateImage: Gemini ${model} failed:`, errText(e))
-      return { b64: '', model: '' }
+      errs.push(`nvidia-image ${model.id}: ${errText(e)}`)
+      console.error(`generateImage: NVIDIA ${model.id} failed:`, errText(e))
     }
   }
   return { b64: '', model: '' }
@@ -346,17 +354,17 @@ async function geminiImage(prompt: string, ratio: string, apiKey: string, errs: 
 export async function generateImage(prompt: string, ratio: string, env: any, errs: string[] = []): Promise<string> {
   const { width, height } = dimsForRatio(ratio)
 
-  // 1. PRIMARY: Gemini native image generation (studio-grade photorealistic output)
-  if (env.API_KEY_GEMINI) {
-    const { b64, model } = await geminiImage(prompt, ratio, env.API_KEY_GEMINI, errs)
+  // 1. PRIMARY: NVIDIA NIM hosted FLUX (active endpoints, paid API key)
+  if (env.RobotKonten_Nvidia_API) {
+    const { b64, model } = await nvidiaImage(prompt, ratio, env.RobotKonten_Nvidia_API, errs)
     if (b64) {
-      console.log(`generateImage: provider=gemini model=${model} ratio=${ratio || '1:1'}`)
+      console.log(`generateImage: provider=nvidia model=${model} ratio=${ratio || '1:1'}`)
       return b64
     }
-    console.error('generateImage: provider=gemini failed, falling back to workers-ai')
+    console.error('generateImage: provider=nvidia failed, falling back to workers-ai')
   } else {
-    errs.push('gemini-image: API_KEY_GEMINI not set')
-    console.error('generateImage: provider=gemini skipped (API_KEY_GEMINI not set), using workers-ai')
+    errs.push('nvidia: RobotKonten_Nvidia_API not set')
+    console.error('generateImage: provider=nvidia skipped (RobotKonten_Nvidia_API not set), using workers-ai')
   }
 
   // 2. FALLBACK: Workers AI. FLUX.2 klein (multipart) gives the best quality; flux-1-schnell is last.
@@ -374,47 +382,6 @@ export async function generateImage(prompt: string, ratio: string, env: any, err
       errs.push(`workers-ai-image ${model}: ${errText(e)}`)
       console.error(`generateImage: Workers AI ${model} failed:`, errText(e))
     }
-  }
-
-  // 3. NVIDIA NIM (FLUX.1-dev endpoint; flux.1-schnell endpoint is EOL)
-  if (env.RobotKonten_Nvidia_API) {
-    try {
-      const nv = ratio === '4:5' ? { width: 896, height: 1152 } : { width: 1024, height: 1024 }
-      const r = await fetch('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${env.RobotKonten_Nvidia_API}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        signal: AbortSignal.timeout(20000),
-        body: JSON.stringify({
-          prompt,
-          width: nv.width,
-          height: nv.height,
-          mode: 'base',
-          cfg_scale: 3.5,
-          seed: 0,
-          steps: 30,
-        }),
-      })
-      if (r.ok) {
-        const d: any = await r.json()
-        const b64 = d?.artifacts?.[0]?.base64 || d?.data?.[0]?.b64_json || d?.image
-        if (b64) { console.log('generateImage: provider=workers-ai-nvidia'); return b64 }
-        errs.push('nvidia: no image data')
-        console.error('generateImage: NVIDIA NIM returned no image', JSON.stringify(d).slice(0, 500))
-      } else {
-        const body = (await r.text().catch(() => '')).slice(0, 500)
-        errs.push(`nvidia HTTP ${r.status}: ${body}`)
-        console.error('generateImage: NVIDIA NIM HTTP', r.status, body)
-      }
-    } catch (e) {
-      errs.push('nvidia: ' + errText(e))
-      console.error('generateImage: NVIDIA NIM failed:', errText(e))
-    }
-  } else {
-    errs.push('nvidia: RobotKonten_Nvidia_API not set')
   }
 
   console.error('generateImage: all providers failed')

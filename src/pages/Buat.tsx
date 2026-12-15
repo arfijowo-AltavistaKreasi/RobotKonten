@@ -186,7 +186,7 @@ export default function Buat() {
     const canvas = canvasRef.current
     if (!canvas || !raw) return ''
     try {
-      const img = await loadImage(`data:image/png;base64,${raw}`)
+      const img = await loadImage(`data:${raw.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${raw}`)
       canvas.width = img.width
       canvas.height = img.height
       const ctx = canvas.getContext('2d')
