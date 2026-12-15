@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-const ADMIN_WA = '6281234567890'
+const ADMIN_WA = '6283178978953'
 const PACKAGES = [
   { id: 'bulanan', label: 'Bulanan', price: 29000, desc: 'Rp 29.000/bln' },
   { id: 'tahunan', label: 'Tahunan Hemat', price: 199000, desc: 'Rp 199.000/thn' },

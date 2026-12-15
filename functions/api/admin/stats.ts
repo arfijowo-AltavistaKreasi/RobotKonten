@@ -1,8 +1,6 @@
 import { ensureSchema, json } from '../../_lib/db'
 
-interface Env { DB: D1Database; ADMIN_PASSWORD?: string }
-
-export const onRequestGet: PagesFunction<Env> = async (ctx) => {
+export const onRequestGet: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   const url = new URL(request.url)

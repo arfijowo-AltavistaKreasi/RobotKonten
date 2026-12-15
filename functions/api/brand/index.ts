@@ -1,8 +1,6 @@
 import { ensureSchema, json } from '../../_lib/db'
 
-interface Env { DB: D1Database }
-
-export const onRequestGet: PagesFunction<Env> = async (ctx) => {
+export const onRequestGet: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   const url = new URL(request.url)
@@ -15,7 +13,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
   return json({ brand: row || null })
 }
 
-export const onRequestPost: PagesFunction<Env> = async (ctx) => {
+export const onRequestPost: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   let body: any

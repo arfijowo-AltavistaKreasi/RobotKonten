@@ -1,7 +1,5 @@
 import { ensureSchema } from '../../_lib/db'
 
-interface Env { DB: D1Database }
-
 function b64decode(str: string): Uint8Array {
   const bin = atob(str)
   const out = new Uint8Array(bin.length)
@@ -9,7 +7,7 @@ function b64decode(str: string): Uint8Array {
   return out
 }
 
-export const onRequestGet: PagesFunction<Env> = async (ctx) => {
+export const onRequestGet: any = async (ctx: any) => {
   const { env, params } = ctx
   await ensureSchema(env.DB)
   const id = params.id
@@ -20,7 +18,7 @@ export const onRequestGet: PagesFunction<Env> = async (ctx) => {
   if (!row) return new Response('Not found', { status: 404 })
 
   const bytes = b64decode(row.data_base64)
-  return new Response(bytes, {
+  return new Response(bytes as any, {
     status: 200,
     headers: {
       'Content-Type': row.mime_type || 'application/octet-stream',

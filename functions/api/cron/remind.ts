@@ -1,14 +1,7 @@
 import { ensureSchema, json } from '../../_lib/db'
 import { sendWebPush } from '../../_lib/webpush'
 
-interface Env {
-  DB: D1Database
-  VAPID_PUBLIC_KEY?: string
-  VAPID_PRIVATE_KEY?: string
-  VAPID_SUBJECT?: string
-}
-
-export const onRequestGet: PagesFunction<Env> = async (ctx) => {
+export const onRequestGet: any = async (ctx: any) => {
   const { env } = ctx
   await ensureSchema(env.DB)
   const now = new Date()

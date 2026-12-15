@@ -18,7 +18,7 @@ async function importPrivateKey(pkcs8B64: string): Promise<CryptoKey> {
   const raw = b64uToBytes(pkcs8B64) // allow base64url or base64
   // try pkcs8
   try {
-    return await crypto.subtle.importKey('pkcs8', raw, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+    return await crypto.subtle.importKey('pkcs8', raw as any, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
   } catch {
     // maybe raw base64
     const bin = atob(pkcs8B64)
@@ -57,7 +57,7 @@ export async function sendWebPush(sub: PushSubscription, payload: string, vapid:
     let sigBytes = new Uint8Array(sig)
     if (sigBytes.length !== 64) {
       // DER parse
-      sigBytes = derToRaw(sigBytes)
+      sigBytes = derToRaw(sigBytes) as any
     }
     const jwt = `${unsigned}.${bytesToB64u(sigBytes)}`
 
@@ -69,7 +69,7 @@ export async function sendWebPush(sub: PushSubscription, payload: string, vapid:
     const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])
     const ephPublicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey))
 
-    const subscriberKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+    const subscriberKey = await crypto.subtle.importKey('raw', uaPublic as any, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
     const sharedBits = await crypto.subtle.deriveBits({ name: 'ECDH', public: subscriberKey }, eph.privateKey, 256)
     const sharedSecret = new Uint8Array(sharedBits)
 
@@ -86,13 +86,13 @@ export async function sendWebPush(sub: PushSubscription, payload: string, vapid:
     const cek = await hkdf(salt, ikm, new TextEncoder().encode('Content-Encoding: aes128gcm\0'), 16)
     const nonce = await hkdf(salt, ikm, new TextEncoder().encode('Content-Encoding: nonce\0'), 12)
 
-    const aesKey = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt'])
+    const aesKey = await crypto.subtle.importKey('raw', cek as any, 'AES-GCM', false, ['encrypt'])
     const plaintext = new TextEncoder().encode(payload)
     // append delimiter 0x02
     const padded = new Uint8Array(plaintext.length + 1)
     padded.set(plaintext)
     padded[plaintext.length] = 0x02
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, padded)
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce as any }, aesKey, padded as any)
     const ciphertext = new Uint8Array(ct) // includes tag
 
     // body
@@ -122,9 +122,9 @@ export async function sendWebPush(sub: PushSubscription, payload: string, vapid:
 }
 
 async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, length: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey('raw', ikm, { name: 'HKDF' }, false, ['deriveBits'])
+  const key = await crypto.subtle.importKey('raw', ikm as any, { name: 'HKDF' }, false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt, info },
+    { name: 'HKDF', hash: 'SHA-256', salt: salt as any, info: info as any },
     key,
     length * 8
   )

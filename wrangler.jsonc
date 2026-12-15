@@ -1,5 +1,7 @@
 {
   "name": "robotkonten",
+  "main": "src/worker.ts",
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
   "compatibility_date": "2026-12-15",
   "pages_build_output_dir": "dist",
   "d1_databases": [
@@ -13,6 +15,6 @@
     "binding": "AI"
   },
   "triggers": {
-    "crons": ["0 * * * *"]
+    "crons": ["* * * * *"]
   }
 }

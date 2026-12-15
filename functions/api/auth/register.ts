@@ -1,8 +1,6 @@
 import { ensureSchema, json, hashPassword, genSalt } from '../../_lib/db'
 
-interface Env { DB: D1Database }
-
-export const onRequestPost: PagesFunction<Env> = async (ctx) => {
+export const onRequestPost: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   let body: any

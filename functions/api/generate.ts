@@ -1,25 +1,15 @@
 import { ensureSchema, json } from '../_lib/db'
 import { generateText, generateImage } from '../_lib/ai'
 
-interface Env {
-  DB: D1Database
-  AI: any
-  API_KEY_GEMINI?: string
-  RobotKonten_Groq_API_1?: string
-  RobotKonten_Groq_API_2?: string
-  RobotKonten_OR_API?: string
-  RobotKonten_Nvidia_API?: string
-}
-
 function today(): string { return new Date().toISOString().slice(0, 10) }
 
-async function getTier(db: D1Database, userId: any): Promise<string> {
+async function getTier(db: any, userId: any): Promise<string> {
   if (!userId) return 'FREE'
   const row: any = await db.prepare('SELECT tier FROM users WHERE id = ?').bind(userId).first()
   return row?.tier || 'FREE'
 }
 
-export const onRequestPost: PagesFunction<Env> = async (ctx) => {
+export const onRequestPost: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   let body: any
@@ -31,10 +21,11 @@ export const onRequestPost: PagesFunction<Env> = async (ctx) => {
   const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anon'
   const identifier = user_id ? `u:${user_id}` : `ip:${ip}`
   const tier = await getTier(env.DB, user_id)
-  const limit = tier === 'PRO' ? 100 : 3
+  const isPro = tier === 'PRO'
+  const limit = isPro ? 250 : 3
 
   // quota check
-  const date = today()
+  const date = isPro ? new Date().toISOString().slice(0, 7) : today()
   const row: any = await env.DB.prepare('SELECT count FROM usage WHERE identifier = ? AND date = ?').bind(identifier, date).first()
   const used = row?.count || 0
   if (used >= limit) {

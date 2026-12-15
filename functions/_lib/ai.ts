@@ -1,13 +1,3 @@
-interface Env {
-  DB: D1Database
-  AI: any
-  API_KEY_GEMINI?: string
-  RobotKonten_Groq_API_1?: string
-  RobotKonten_Groq_API_2?: string
-  RobotKonten_OR_API?: string
-  RobotKonten_Nvidia_API?: string
-}
-
 function b64encodeBytes(bytes: Uint8Array): string {
   let s = ''
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
@@ -46,7 +36,7 @@ export function dimsForRatio(ratio: string): { width: number; height: number } {
   return { width: 1024, height: 1024 }
 }
 
-export async function generateText(prompt: string, env: Env): Promise<{ caption: string; hashtags: string; alt_text: string }> {
+export async function generateText(prompt: string, env: any): Promise<{ caption: string; hashtags: string; alt_text: string }> {
   // 1. Gemini
   if (env.API_KEY_GEMINI) {
     try {
@@ -137,7 +127,7 @@ function parseText(raw: string): { caption: string; hashtags: string; alt_text: 
   return { caption: raw.trim(), hashtags: '#RobotKonten', alt_text: 'Gambar konten sosial media.' }
 }
 
-export async function generateImage(prompt: string, ratio: string, env: Env): Promise<string> {
+export async function generateImage(prompt: string, ratio: string, env: any): Promise<string> {
   const { width, height } = dimsForRatio(ratio)
 
   // 1. Workers AI flux

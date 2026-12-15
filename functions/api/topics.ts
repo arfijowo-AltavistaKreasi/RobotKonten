@@ -1,17 +1,7 @@
 import { ensureSchema, json } from '../_lib/db'
 import { generateText } from '../_lib/ai'
 
-interface Env {
-  DB: D1Database
-  AI: any
-  API_KEY_GEMINI?: string
-  RobotKonten_Groq_API_1?: string
-  RobotKonten_Groq_API_2?: string
-  RobotKonten_OR_API?: string
-  RobotKonten_Nvidia_API?: string
-}
-
-export const onRequestPost: PagesFunction<Env> = async (ctx) => {
+export const onRequestPost: any = async (ctx: any) => {
   const { request, env } = ctx
   await ensureSchema(env.DB)
   let body: any

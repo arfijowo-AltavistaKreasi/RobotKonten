@@ -1,4 +1,4 @@
-export async function ensureSchema(db: D1Database): Promise<void> {
+export async function ensureSchema(db: any): Promise<void> {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,7 +99,7 @@ export async function hashPassword(password: string, saltB64: string): Promise<s
   const salt = b64decode(saltB64)
   const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 10000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: salt as any, iterations: 10000, hash: 'SHA-256' },
     keyMaterial,
     256
   )
