@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import UpgradeModal from '../components/UpgradeModal'
 
 interface ContentDay {
   day: number
@@ -363,18 +364,7 @@ export default function Jadwal() {
         ))}
       </div>
 
-      {showUpgrade && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4">
-          <div className="bg-white rounded-2xl p-4 max-w-sm w-full">
-            <div className="font-bold text-[#1E1B18] mb-2">Fitur Tier PRO</div>
-            <p className="text-xs text-stone-600 mb-3">Upgrade ke Tier PRO untuk 250 konten/bulan + Jadwal Otomatis 1–30 Hari.</p>
-            <div className="flex gap-2">
-              <button onClick={() => setShowUpgrade(false)} className="flex-1 border border-stone-300 text-stone-700 text-xs py-2 rounded-xl">Tutup</button>
-              <a href="/akun" className="flex-1 bg-[#800020] text-white text-xs font-semibold py-2 rounded-xl text-center">Upgrade</a>
-            </div>
-          </div>
-        </div>
-      )}
+      <UpgradeModal open={showUpgrade} onClose={() => setShowUpgrade(false)} />
 
       <canvas ref={canvasRef} className="hidden" />
       {toast && (

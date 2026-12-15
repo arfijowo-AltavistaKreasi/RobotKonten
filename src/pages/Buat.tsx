@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import UpgradeModal from '../components/UpgradeModal'
 
 type Ratio = '1:1' | '4:5'
 
@@ -33,6 +34,7 @@ export default function Buat() {
   const [finalB64, setFinalB64] = useState<string>('')
   const [quota, setQuota] = useState<{ tier: string; used: number; limit: number; remaining: number } | null>(null)
   const [toast, setToast] = useState('')
+  const [showUpgrade, setShowUpgrade] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const user = getUser()
@@ -229,7 +231,7 @@ export default function Buat() {
         <div className="bg-gradient-to-br from-[#5A0016] to-[#9B1134] text-white rounded-2xl p-4 mb-4">
           <div className="font-bold">Kuota hari ini habis</div>
           <p className="text-xs mt-1 opacity-95">Upgrade ke Tier PRO untuk 250 konten/bulan + Jadwal Otomatis 30 Hari.</p>
-          <a href="/akun" className="inline-block mt-2 bg-white text-[#800020] text-xs font-semibold px-3 py-1.5 rounded-xl">Upgrade PRO</a>
+          <button onClick={() => setShowUpgrade(true)} className="inline-block mt-2 bg-white text-[#800020] text-xs font-semibold px-3 py-1.5 rounded-xl">Upgrade PRO</button>
         </div>
       ) : (
         <div className="space-y-3">
@@ -283,6 +285,7 @@ export default function Buat() {
         </div>
       )}
 
+      <UpgradeModal open={showUpgrade} onClose={() => setShowUpgrade(false)} />
       <canvas ref={canvasRef} className="hidden" />
       {toast && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 bg-[#1E1B18] text-white text-xs px-4 py-2 rounded-xl shadow-lg z-50">

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import UpgradeModal from '../components/UpgradeModal'
 
 export default function Akun() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
@@ -8,6 +9,7 @@ export default function Akun() {
   const [password, setPassword] = useState('')
   const [status, setStatus] = useState('')
   const [user, setUser] = useState(() => { try { return JSON.parse(localStorage.getItem('rk_user') || 'null') } catch { return null } })
+  const [showUpgrade, setShowUpgrade] = useState(false)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -51,9 +53,15 @@ export default function Akun() {
           <div className="text-sm"><span className="text-stone-500">Email:</span> {user.email}</div>
           <div className="text-sm"><span className="text-stone-500">Tier:</span> {user.tier}</div>
         </div>
+        {user.tier !== 'PRO' && (
+          <button onClick={() => setShowUpgrade(true)} className="mt-3 w-full bg-[#800020] text-white font-semibold py-3 rounded-2xl">
+            Upgrade ke PRO
+          </button>
+        )}
         <button onClick={logout} className="mt-4 w-full border border-[#800020] text-[#800020] font-semibold py-3 rounded-2xl">
           Keluar
         </button>
+        <UpgradeModal open={showUpgrade} onClose={() => setShowUpgrade(false)} />
       </div>
     )
   }

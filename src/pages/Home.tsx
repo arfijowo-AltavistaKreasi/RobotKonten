@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import UpgradeModal from '../components/UpgradeModal'
 
 export default function Home() {
+  const [open, setOpen] = useState(false)
   return (
     <div className="max-w-md mx-auto px-4 pt-6">
       <section className="text-center">
@@ -63,6 +66,9 @@ export default function Home() {
           </div>
           <div className="bg-gradient-to-br from-[#5A0016] to-[#9B1134] text-white rounded-2xl p-4">
             <div className="font-bold">Tier PRO (Bulanan/Tahunan)</div>
+            <button onClick={() => setOpen(true)} className="mt-3 bg-white text-[#800020] text-xs font-semibold px-3 py-1.5 rounded-xl">
+              Upgrade Sekarang
+            </button>
             <ul className="text-xs mt-2 space-y-1 list-disc list-inside opacity-95">
               <li>Hingga 250 konten/bulan</li>
               <li>Kalender Konten Terjadwal Tgl 1–30/31 (bertahap per 5 hari)</li>
@@ -73,6 +79,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      <UpgradeModal open={open} onClose={() => setOpen(false)} />
     </div>
   )
 }
