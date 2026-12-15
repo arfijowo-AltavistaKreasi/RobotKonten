@@ -138,7 +138,9 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
     })
     const b64 = await readStreamToB64(res)
     if (b64 && b64.length > 100) return b64
-  } catch {}
+  } catch (e) {
+    console.error('generateImage: Workers AI flux failed', e)
+  }
 
   // 2. NVIDIA NIM
   if (env.RobotKonten_Nvidia_API) {
@@ -156,8 +158,14 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
         const d: any = await r.json()
         const b64 = d?.artifacts?.[0]?.base64 || d?.data?.[0]?.b64_json || d?.image
         if (b64) return b64
+      } else {
+        console.error('generateImage: NVIDIA NIM HTTP', r.status, await r.text().catch(() => ''))
       }
-    } catch {}
+    } catch (e) {
+      console.error('generateImage: NVIDIA NIM failed', e)
+    }
+  } else {
+    console.error('generateImage: NVIDIA NIM skipped (RobotKonten_Nvidia_API not set)')
   }
 
   // 3. Gemini Imagen
@@ -176,8 +184,15 @@ export async function generateImage(prompt: string, ratio: string, env: any): Pr
         const d: any = await r.json()
         const b64 = d?.predictions?.[0]?.bytesBase64Encoded
         if (b64) return b64
+        console.error('generateImage: Gemini Imagen returned no bytes', JSON.stringify(d).slice(0, 500))
+      } else {
+        console.error('generateImage: Gemini Imagen HTTP', r.status, await r.text().catch(() => ''))
       }
-    } catch {}
+    } catch (e) {
+      console.error('generateImage: Gemini Imagen failed', e)
+    }
+  } else {
+    console.error('generateImage: Gemini Imagen skipped (API_KEY_GEMINI not set)')
   }
 
   // 4. OpenRouter (best effort: no image) -> return empty

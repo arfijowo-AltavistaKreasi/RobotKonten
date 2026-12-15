@@ -14,16 +14,53 @@ function bytesToB64u(buf: ArrayBuffer | Uint8Array): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+function rawScalarToPkcs8(scalar: Uint8Array): Uint8Array {
+  // Wrap a raw 32-byte P-256 private scalar (web-push format) into a PKCS8 DER blob.
+  const ecPrivateKey = new Uint8Array(39)
+  // SEQUENCE { INTEGER 1, OCTET STRING <32 bytes> }
+  ecPrivateKey[0] = 0x30; ecPrivateKey[1] = 0x25
+  ecPrivateKey[2] = 0x02; ecPrivateKey[3] = 0x01; ecPrivateKey[4] = 0x01
+  ecPrivateKey[5] = 0x04; ecPrivateKey[6] = 0x20
+  ecPrivateKey.set(scalar, 7)
+
+  const algId = new Uint8Array([
+    0x30, 0x13,
+    0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, // id-ecPublicKey
+    0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, // secp256r1
+  ])
+
+  // PrivateKeyInfo SEQUENCE { version 0, algorithm, privateKey OCTET STRING }
+  const inner = new Uint8Array(3 + algId.length + 2 + ecPrivateKey.length)
+  let o = 0
+  inner[o++] = 0x02; inner[o++] = 0x01; inner[o++] = 0x00 // version
+  inner.set(algId, o); o += algId.length
+  inner[o++] = 0x04; inner[o++] = ecPrivateKey.length
+  inner.set(ecPrivateKey, o); o += ecPrivateKey.length
+
+  const out = new Uint8Array(2 + inner.length)
+  out[0] = 0x30
+  out[1] = inner.length
+  out.set(inner, 2)
+  return out
+}
+
 async function importPrivateKey(pkcs8B64: string): Promise<CryptoKey> {
-  const raw = b64uToBytes(pkcs8B64) // allow base64url or base64
-  // try pkcs8
+  // Try PKCS8 directly (supports base64 or base64url).
+  let raw: Uint8Array
+  try { raw = b64uToBytes(pkcs8B64) } catch { raw = new Uint8Array(0) }
+  if (raw.length === 32) {
+    // web-push raw scalar format -> wrap to PKCS8
+    raw = rawScalarToPkcs8(raw)
+  }
   try {
     return await crypto.subtle.importKey('pkcs8', raw as any, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
   } catch {
-    // maybe raw base64
     const bin = atob(pkcs8B64)
     const out = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+    if (out.length === 32) {
+      return await crypto.subtle.importKey('pkcs8', rawScalarToPkcs8(out) as any, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+    }
     return await crypto.subtle.importKey('pkcs8', out, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
   }
 }
