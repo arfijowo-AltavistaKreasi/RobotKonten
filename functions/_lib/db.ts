@@ -54,6 +54,13 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       status TEXT DEFAULT 'pending',
       created_at TEXT DEFAULT (datetime('now'))
     )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      identifier TEXT,
+      date TEXT,
+      count INTEGER DEFAULT 0,
+      UNIQUE(identifier, date)
+    )`),
   ])
 }
 
@@ -96,3 +103,5 @@ export function genSalt(): string {
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i])
   return btoa(s)
 }
+
+export { b64decode, b64encode }
