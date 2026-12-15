@@ -127,73 +127,112 @@ function parseText(raw: string): { caption: string; hashtags: string; alt_text: 
   return { caption: raw.trim(), hashtags: '#RobotKonten', alt_text: 'Gambar konten sosial media.' }
 }
 
+function errText(e: unknown): string {
+  if (e instanceof Error) return e.message || String(e)
+  return String(e)
+}
+
 export async function generateImage(prompt: string, ratio: string, env: any): Promise<string> {
   const { width, height } = dimsForRatio(ratio)
 
-  // 1. Workers AI flux
+  // 1. Workers AI flux (only { prompt, steps } is accepted by flux-1-schnell)
   try {
     const res: any = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', {
       prompt,
-      num_steps: 4,
+      steps: 4,
     })
     const b64 = res?.image || res?.result?.image || res?.response?.image || await readStreamToB64(res)
     if (b64 && typeof b64 === 'string' && b64.length > 100) return b64
     console.error('generateImage: Workers AI flux returned no image', JSON.stringify(res).slice(0, 500))
   } catch (e) {
-    console.error('generateImage: Workers AI flux failed', e)
+    console.error('generateImage: Workers AI flux failed:', errText(e))
   }
 
-  // 2. NVIDIA NIM
+  // 1b. Workers AI fallback: Stable Diffusion XL base (returns a ReadableStream)
+  try {
+    const res: any = await env.AI.run('@cf/stabilityai/stable-diffusion-xl-base-1.0', {
+      prompt,
+      width,
+      height,
+      num_steps: 20,
+      guidance: 7.5,
+    })
+    const b64 = res?.image || res?.result?.image || await readStreamToB64(res)
+    if (b64 && typeof b64 === 'string' && b64.length > 100) return b64
+    console.error('generateImage: Workers AI SDXL returned no image', JSON.stringify(res).slice(0, 500))
+  } catch (e) {
+    console.error('generateImage: Workers AI SDXL failed:', errText(e))
+  }
+
+  // 2. NVIDIA NIM (FLUX.1-dev endpoint; flux.1-schnell endpoint is EOL)
   if (env.RobotKonten_Nvidia_API) {
     try {
-      const r = await fetch('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell', {
+      const nv = ratio === '4:5' ? { width: 896, height: 1152 } : { width: 1024, height: 1024 }
+      const r = await fetch('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${env.RobotKonten_Nvidia_API}`,
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: JSON.stringify({ prompt, width, height, steps: 4 }),
+        body: JSON.stringify({
+          prompt,
+          width: nv.width,
+          height: nv.height,
+          mode: 'base',
+          cfg_scale: 3.5,
+          seed: 0,
+          steps: 30,
+        }),
       })
       if (r.ok) {
         const d: any = await r.json()
         const b64 = d?.artifacts?.[0]?.base64 || d?.data?.[0]?.b64_json || d?.image
         if (b64) return b64
+        console.error('generateImage: NVIDIA NIM returned no image', JSON.stringify(d).slice(0, 500))
       } else {
         console.error('generateImage: NVIDIA NIM HTTP', r.status, await r.text().catch(() => ''))
       }
     } catch (e) {
-      console.error('generateImage: NVIDIA NIM failed', e)
+      console.error('generateImage: NVIDIA NIM failed:', errText(e))
     }
   } else {
     console.error('generateImage: NVIDIA NIM skipped (RobotKonten_Nvidia_API not set)')
   }
 
-  // 3. Gemini Imagen
+  // 3. Gemini native image generation (gemini-2.5-flash-image)
   if (env.API_KEY_GEMINI) {
     try {
-      const ar = ratio === '4:5' ? '3:4' : '1:1'
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict', {
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent'
+      const call = (modalities: string[]) => fetch(url, {
         method: 'POST',
         headers: { 'x-goog-api-key': env.API_KEY_GEMINI, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: { sampleCount: 1, aspectRatio: ar },
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: modalities },
         }),
       })
+      let r = await call(['IMAGE'])
+      if (!r.ok && r.status === 400) {
+        const firstBody = await r.text().catch(() => '')
+        console.error('generateImage: Gemini image HTTP', r.status, firstBody)
+        r = await call(['TEXT', 'IMAGE'])
+      }
       if (r.ok) {
         const d: any = await r.json()
-        const b64 = d?.predictions?.[0]?.bytesBase64Encoded
+        const parts: any[] = d?.candidates?.[0]?.content?.parts || []
+        const imgPart = parts.find((p) => p?.inlineData?.data)
+        const b64 = imgPart?.inlineData?.data
         if (b64) return b64
-        console.error('generateImage: Gemini Imagen returned no bytes', JSON.stringify(d).slice(0, 500))
+        console.error('generateImage: Gemini image returned no image data', JSON.stringify(d).slice(0, 500))
       } else {
-        console.error('generateImage: Gemini Imagen HTTP', r.status, await r.text().catch(() => ''))
+        console.error('generateImage: Gemini image HTTP', r.status, await r.text().catch(() => ''))
       }
     } catch (e) {
-      console.error('generateImage: Gemini Imagen failed', e)
+      console.error('generateImage: Gemini image failed:', errText(e))
     }
   } else {
-    console.error('generateImage: Gemini Imagen skipped (API_KEY_GEMINI not set)')
+    console.error('generateImage: Gemini image skipped (API_KEY_GEMINI not set)')
   }
 
   // 4. OpenRouter (best effort: no image) -> return empty
