@@ -65,13 +65,9 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
-// NVIDIA NIM hosted API (paid key). flux.1-dev is retired (HTTP 410 since 6 Dec 2026).
-const NVIDIA_IMAGE_MODELS = [
-  // Live hosted API takes mode t2i and rejects seed. 4:5 keeps width*height <= 1,062,400.
-  { id: 'black-forest-labs/flux-3-image-klein', maxPrompt: 2000, steps: 50, mode: 't2i', w45: 896, h45: 1120 },
-  // Hosted flux.2-klein-4b rejects prompts over 800 characters and does not take mode/seed.
-  { id: 'black-forest-labs/flux.2-klein-4b', maxPrompt: 800, steps: 4, mode: '', w45: 1024, h45: 1280 },
-]
+// Image generation: Workers AI only. Gemini image is 429 on free tier (removed).
+// NVIDIA hosted preview returns CONTENT_FILTERED for everyday prompts and is not
+// licensed for commercial production (removed). Production needs Workers Paid.
 // FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
 const WORKERS_IMAGE_MODELS = [
   '@cf/black-forest-labs/flux-2-klein-9b',
@@ -304,70 +300,10 @@ function parseText(raw: string): TextResult {
   }
 }
 
-async function nvidiaImage(
-  prompt: string,
-  ratio: string,
-  apiKey: string,
-  errs: string[],
-): Promise<{ b64: string; model: string }> {
-  for (const model of NVIDIA_IMAGE_MODELS) {
-    try {
-      const payload: Record<string, unknown> = {
-        prompt: prompt.slice(0, model.maxPrompt),
-        width: ratio === '4:5' ? model.w45 : 1024,
-        height: ratio === '4:5' ? model.h45 : 1024,
-        steps: model.steps,
-      }
-      if (model.mode) payload.mode = model.mode
-      const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${model.id}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        signal: AbortSignal.timeout(50000),
-        body: JSON.stringify(payload),
-      })
-      if (!r.ok) {
-        const body = (await r.text().catch(() => '')).slice(0, 500)
-        errs.push(`nvidia-image ${model.id} HTTP ${r.status}: ${body}`)
-        console.error(`generateImage: NVIDIA ${model.id} HTTP`, r.status, body)
-        continue
-      }
-      const d: any = await r.json()
-      const artifact = d?.artifacts?.[0]
-      const b64 = artifact?.base64
-      if (b64 && typeof b64 === 'string' && b64.length > 100 && (!artifact.finishReason || artifact.finishReason === 'SUCCESS')) {
-        return { b64, model: model.id }
-      }
-      errs.push(`nvidia-image ${model.id}: no image data (finishReason=${artifact?.finishReason || 'none'})`)
-      console.error(`generateImage: NVIDIA ${model.id} returned no usable image`, JSON.stringify(d).slice(0, 500))
-    } catch (e) {
-      errs.push(`nvidia-image ${model.id}: ${errText(e)}`)
-      console.error(`generateImage: NVIDIA ${model.id} failed:`, errText(e))
-    }
-  }
-  return { b64: '', model: '' }
-}
-
 export async function generateImage(prompt: string, ratio: string, env: any, errs: string[] = []): Promise<string> {
   const { width, height } = dimsForRatio(ratio)
 
-  // 1. PRIMARY: NVIDIA NIM hosted FLUX (active endpoints, paid API key)
-  if (env.RobotKonten_Nvidia_API) {
-    const { b64, model } = await nvidiaImage(prompt, ratio, env.RobotKonten_Nvidia_API, errs)
-    if (b64) {
-      console.log(`generateImage: provider=nvidia model=${model} ratio=${ratio || '1:1'}`)
-      return b64
-    }
-    console.error('generateImage: provider=nvidia failed, falling back to workers-ai')
-  } else {
-    errs.push('nvidia: RobotKonten_Nvidia_API not set')
-    console.error('generateImage: provider=nvidia skipped (RobotKonten_Nvidia_API not set), using workers-ai')
-  }
-
-  // 2. FALLBACK: Workers AI. FLUX.2 klein (multipart) gives the best quality; flux-1-schnell is last.
+  // Workers AI. FLUX.2 klein (multipart) gives the best quality; flux-1-schnell is last.
   for (const model of WORKERS_IMAGE_MODELS) {
     try {
       const res: any = await withTimeout(Promise.resolve(workersAiImage(model, prompt, width, height, env)), 45000, `Workers AI ${model}`)
