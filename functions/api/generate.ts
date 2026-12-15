@@ -47,10 +47,10 @@ Aturan caption (standar profesional siap posting):
   1) Hook scroll-stopping di baris pertama (1 kalimat pendek yang bikin berhenti scroll, boleh pakai emoji).
   2) Baris kosong, lalu highlight promo, tiap poin dipisah baris baru dengan emoji (misal 🧋, 🍩, ⏰, 💸).
   3) Baris kosong, lalu CTA natural, contoh: "Tag teman ngopi kamu!" atau "Yuk mampir sebelum kehabisan!".
-  4) Baris kosong, lalu "[NAMA KEDAI / ALAMAT]".
+  4) Baris kosong, lalu tulis PERSIS "[NAMA KEDAI / ALAMAT]" sebagai placeholder. Jangan pernah menggantinya dengan nama kedai atau alamat karangan.
 - WAJIB gunakan line break ganda (\n\n) antar bagian dan \n untuk daftar poin. Jangan menumpuk semua teks dalam satu paragraf.
 - Bahasa Indonesia sehari-hari yang natural dan enak dibaca. Hindari kata kaku/formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki". Jangan pakai "Hey".
-- Jangan mengarang harga, waktu, atau detail promo yang tidak ada di topik.
+- Jangan mengarang harga, waktu, nama kedai, alamat, atau detail promo yang tidak ada di topik. Hanya pakai data dari topik dan brief brand.
 - Jangan menulis hashtag di dalam caption; taruh di field hashtags.
 
 Aturan hashtags:
