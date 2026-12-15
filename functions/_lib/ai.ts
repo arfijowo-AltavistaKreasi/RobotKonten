@@ -146,7 +146,8 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
             model,
             messages: [{ role: 'user', content: prompt }],
             temperature: 0.7,
-            max_tokens: 2048,
+            max_tokens: 4096,
+            reasoning_effort: 'low',
           }),
           signal: AbortSignal.timeout(25000),
         })
@@ -230,8 +231,24 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
   }
 }
 
+function cleanCaption(s: string): string {
+  return s
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim()
+}
+
+function extractStringField(text: string, field: string): string {
+  const re = new RegExp(`"${field}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, 's')
+  const m = text.match(re)
+  if (!m) return ''
+  try { return String(JSON.parse(`"${m[1]}"`)).trim() } catch { return m[1].trim() }
+}
+
 function parseText(raw: string): TextResult {
-  const m = raw.match(/\{[\s\S]*\}/)
+  const cleaned = raw.replace(/```json/gi, '').replace(/```/g, '')
+  const m = cleaned.match(/\{[\s\S]*\}/)
   let obj: any = null
   if (m) {
     try { obj = JSON.parse(m[0]) } catch {
@@ -248,14 +265,26 @@ function parseText(raw: string): TextResult {
       } catch {}
     }
   }
-  if (obj) {
+  if (obj && obj.caption) {
     return {
-      caption: String(obj.caption || '').trim(),
+      caption: cleanCaption(String(obj.caption || '').trim()),
       hashtags: String(obj.hashtags || '').trim(),
       alt_text: String(obj.alt_text || '').trim(),
       image_prompt: String(obj.image_prompt || '').trim(),
       promo_headline: String(obj.promo_headline || '').trim(),
       tips: String(obj.tips || '').trim(),
+    }
+  }
+  // Broken or truncated JSON: recover each field separately.
+  const caption = extractStringField(cleaned, 'caption')
+  if (caption) {
+    return {
+      caption: cleanCaption(caption),
+      hashtags: extractStringField(cleaned, 'hashtags') || '#RobotKonten',
+      alt_text: extractStringField(cleaned, 'alt_text'),
+      image_prompt: extractStringField(cleaned, 'image_prompt'),
+      promo_headline: extractStringField(cleaned, 'promo_headline'),
+      tips: extractStringField(cleaned, 'tips'),
     }
   }
   // fallback: treat whole text as caption
