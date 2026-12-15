@@ -43,6 +43,7 @@ export interface TextResult {
   image_prompt: string
   promo_headline: string
   tips: string
+  errors?: string[]
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -56,6 +57,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 }
 
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
+  const errs: string[] = []
   // 1. Gemini
   if (env.API_KEY_GEMINI) {
     try {
@@ -73,9 +75,11 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
         const t = d?.candidates?.[0]?.content?.parts?.[0]?.text
         if (t) { console.log('generateText: provider=gemini'); return parseText(t) }
       } else {
-        console.error('generateText: Gemini HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
+        const body = (await r.text().catch(() => '')).slice(0, 400)
+        errs.push('gemini HTTP ' + r.status + ': ' + body)
+        console.error('generateText: Gemini HTTP', r.status, body)
       }
-    } catch (e) { console.error('generateText: Gemini failed:', errText(e)) }
+    } catch (e) { errs.push('gemini: ' + errText(e)); console.error('generateText: Gemini failed:', errText(e)) }
   }
 
   // 2 & 3. Groq (rotasi 2 key)
@@ -97,9 +101,11 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
         const t = d?.choices?.[0]?.message?.content
         if (t) { console.log('generateText: provider=groq'); return parseText(t) }
       } else {
-        console.error('generateText: Groq HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
+        const body = (await r.text().catch(() => '')).slice(0, 400)
+        errs.push('groq HTTP ' + r.status + ': ' + body)
+        console.error('generateText: Groq HTTP', r.status, body)
       }
-    } catch (e) { console.error('generateText: Groq failed:', errText(e)) }
+    } catch (e) { errs.push('groq: ' + errText(e)); console.error('generateText: Groq failed:', errText(e)) }
   }
 
   // 4. OpenRouter
@@ -119,9 +125,11 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
         const t = d?.choices?.[0]?.message?.content
         if (t) { console.log('generateText: provider=openrouter'); return parseText(t) }
       } else {
-        console.error('generateText: OpenRouter HTTP', r.status, (await r.text().catch(() => '')).slice(0, 400))
+        const body = (await r.text().catch(() => '')).slice(0, 400)
+        errs.push('openrouter HTTP ' + r.status + ': ' + body)
+        console.error('generateText: OpenRouter HTTP', r.status, body)
       }
-    } catch (e) { console.error('generateText: OpenRouter failed:', errText(e)) }
+    } catch (e) { errs.push('openrouter: ' + errText(e)); console.error('generateText: OpenRouter failed:', errText(e)) }
   }
 
   // 5. Workers AI
@@ -131,7 +139,7 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
     })), 25000, 'Workers AI text')
     const t = res?.response || res?.result?.response
     if (t) { console.log('generateText: provider=workers-ai'); return parseText(t) }
-  } catch (e) { console.error('generateText: Workers AI failed:', errText(e)) }
+  } catch (e) { errs.push('workers-ai: ' + errText(e)); console.error('generateText: Workers AI failed:', errText(e)) }
 
   // fallback
   return {
@@ -141,6 +149,7 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
     image_prompt: '',
     promo_headline: '',
     tips: '',
+    errors: errs,
   }
 }
 

@@ -125,5 +125,6 @@ Hasilkan JSON valid tanpa markdown dengan field:
     promo_headline: promoHeadline,
     image_base64: imageB64,
     mime_type: 'image/png',
+    ...(request.headers.get('x-debug') === '1' ? { debug: textRes.errors || [] } : {}),
   })
 }
