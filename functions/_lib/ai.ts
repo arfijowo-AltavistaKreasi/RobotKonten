@@ -65,9 +65,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
-// Image generation: 3-tier fallback handled in generateImage below.
-// Layer 1 = Cloudflare Workers AI flux-1-schnell (steps: 4).
-// Layer 2 = AI Horde (RobotKonten_Horde_AI). Layer 3 = Pollinations.ai.
+// Image generation: Cloudflare Workers AI flux-1-schnell (steps: 4) runs here.
+// On failure, generate.ts hands off to client-side AI Horde, then Pollinations.
 const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
 export async function generateImagePollinations(prompt: string, env: any): Promise<string> {

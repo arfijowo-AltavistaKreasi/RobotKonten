@@ -4,6 +4,14 @@ import { FREE_DAILY_LIMIT, FREE_UNLIMITED_UNTIL, isFreeUnlimited } from '../../s
 
 function today(): string { return new Date().toISOString().slice(0, 10) }
 
+function autoHeadline(topic: string): string {
+  const clean = topic.replace(/\s+/g, ' ').trim().toUpperCase()
+  if (clean.length <= 34) return clean
+  const cut = clean.slice(0, 34)
+  const sp = cut.lastIndexOf(' ')
+  return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
+}
+
 async function getTier(db: any, userId: any): Promise<string> {
   if (!userId) return 'FREE'
   const row: any = await db.prepare('SELECT tier FROM users WHERE id = ?').bind(userId).first()
@@ -113,14 +121,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   if (cfB64 && cfB64.length > 100) {
     const imageMime = cfB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
-    const fallbackHeadline = (() => {
-      const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
-      if (clean.length <= 34) return clean
-      const cut = clean.slice(0, 34)
-      const sp = cut.lastIndexOf(' ')
-      return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
-    })()
-    const promoHeadline = (textRes.promo_headline || fallbackHeadline).slice(0, 48)
+    const promoHeadline = (textRes.promo_headline || autoHeadline(topik)).slice(0, 48)
 
     // increment quota
     await env.DB.prepare(
@@ -148,14 +149,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   // Cloudflare failed: hand off to client-side AI Horde.
   const hordeApiKey = env.RobotKonten_Horde_AI || '0000000000'
-  const fallbackHeadline = (() => {
-    const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
-    if (clean.length <= 34) return clean
-    const cut = clean.slice(0, 34)
-    const sp = cut.lastIndexOf(' ')
-    return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
-  })()
-  const promoHeadline = (textRes.promo_headline || fallbackHeadline).slice(0, 48)
+  const promoHeadline = (textRes.promo_headline || autoHeadline(topik)).slice(0, 48)
 
   // increment quota (text already generated)
   await env.DB.prepare(

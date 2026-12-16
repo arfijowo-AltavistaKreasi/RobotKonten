@@ -28,6 +28,10 @@ function getBrand() {
 
 function stripB64(s: string) { return s.replace(/^data:[^,]+,/, '') }
 
+function b64ToDataUrl(b64: string): string {
+  return `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -328,13 +332,11 @@ export default function Buat() {
           })
           const d2 = await r2.json()
           if (!r2.ok) throw new Error(d2.error || 'Gagal generate')
-          const b64 = d2.image_base64
-          imageSrc = `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
+          imageSrc = b64ToDataUrl(d2.image_base64)
           provider = d2.provider || 'pollinations-fallback'
         }
       } else {
-        const b64 = data.image_base64
-        imageSrc = `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
+        imageSrc = b64ToDataUrl(data.image_base64)
       }
 
       const resultData = { ...data, image_base64: imageSrc.startsWith('data:') ? imageSrc.replace(/^data:[^,]+,/, '') : '', provider }
