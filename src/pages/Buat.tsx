@@ -162,8 +162,8 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     },
     body: JSON.stringify({
       prompt,
-      params: { width: 768, height: 768, steps: 15, n: 1 },
-      models: ['AlbedoBase XL (SDXL)', 'Deliberate'],
+      params: { width: 512, height: 512, steps: 12, n: 1 },
+      models: ['Anima-Turbo-v1.1', 'Juggernaut XL', 'stable_diffusion'],
       r2: true,
     }),
   })
@@ -175,7 +175,7 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
   const id = startData?.id
   if (!id) throw new Error('AI Horde: tidak ada id')
 
-  const deadline = Date.now() + 35000
+  const deadline = Date.now() + 55000
   let done = false
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2500))
@@ -385,7 +385,10 @@ export default function Buat() {
       }
 
       if (tier !== 'PRO') drawWatermark(ctx, canvas)
-      const b64 = stripB64(canvas.toDataURL('image/png'))
+      let b64 = stripB64(canvas.toDataURL('image/jpeg', 0.85))
+      if (b64.length > 1_400_000) {
+        b64 = stripB64(canvas.toDataURL('image/jpeg', 0.72))
+      }
       setFinalB64(b64)
       return b64
     } catch {
@@ -474,7 +477,7 @@ export default function Buat() {
       const up = await fetch('/api/media', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: user?.id, mime_type: 'image/png', data_base64: final }),
+        body: JSON.stringify({ user_id: user?.id, mime_type: 'image/jpeg', data_base64: final }),
       })
       const upd = await up.json()
       if (!up.ok) throw new Error(upd.error || 'Upload gagal')
@@ -511,8 +514,8 @@ export default function Buat() {
   const downloadFoto = () => {
     if (!finalB64) return
     const a = document.createElement('a')
-    a.href = `data:image/png;base64,${finalB64}`
-    a.download = `robotkonten-${Date.now()}.png`
+    a.href = `data:image/jpeg;base64,${finalB64}`
+    a.download = `robotkonten-${Date.now()}.jpg`
     a.click()
   }
 
@@ -535,8 +538,8 @@ export default function Buat() {
     showToast('Caption tersalin! Tinggal tempel di sosmed')
     try {
       if (finalB64 && navigator.share) {
-        const blob = await (await fetch(`data:image/png;base64,${finalB64}`)).blob()
-        const file = new File([blob], 'robotkonten.png', { type: 'image/png' })
+        const blob = await (await fetch(`data:image/jpeg;base64,${finalB64}`)).blob()
+        const file = new File([blob], 'robotkonten.jpg', { type: 'image/jpeg' })
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], text })
           return
@@ -609,7 +612,7 @@ export default function Buat() {
       {result && (
         <div className="mt-6 space-y-3">
           {finalB64 ? (
-            <img src={`data:image/png;base64,${finalB64}`} alt={result.alt_text}
+            <img src={`data:image/jpeg;base64,${finalB64}`} alt={result.alt_text}
               className="w-full rounded-2xl border border-stone-200" />
           ) : finalMediaId ? (
             <img src={`/api/media/${finalMediaId}`} alt={result.alt_text}

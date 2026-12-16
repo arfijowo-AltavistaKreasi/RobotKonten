@@ -10,9 +10,6 @@
       "database_id": "52322acc-ad6e-48e5-992b-8b76d5a9272a"
     }
   ],
-  "ai": {
-    "binding": "AI"
-  },
   "observability": {
     "logs": {
       "enabled": true,

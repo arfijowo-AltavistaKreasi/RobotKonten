@@ -51,7 +51,7 @@ function errText(e: unknown): string {
 }
 
 // Model IDs. Prioritize gemini-2.5-flash (with gemini-2.0-flash fallback) to avoid 429 limits.
-const GEMINI_TEXT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
+const GEMINI_TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 // Image generation: NVIDIA NIM (RobotKonten_Nvidia_API) is primary; client-side AI Horde then Smart Canvas poster fallback.
 
@@ -245,10 +245,10 @@ function parseText(raw: string): TextResult {
 }
 
 
-export async function generateImageNvidia(prompt: string, env: any, errs: string[] = []): Promise<string> {
+export async function generateImageNvidia(prompt: string, env: any, errs: string[] = [], ratio?: string): Promise<string> {
   const key = env?.RobotKonten_Nvidia_API
   if (!key) {
-    const msg = 'nvidia-nim: RobotKonten_Nvidia_API not set'
+    const msg = 'nvidia-sd3-medium: RobotKonten_Nvidia_API not set'
     errs.push(msg)
     console.error('generateImageNvidia:', msg)
     return ''
@@ -256,16 +256,8 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
 
   const cleanB64 = (s: string): string => s.replace(/^data:[^,]+,/, '')
 
-  const urlToB64 = async (url: string): Promise<string> => {
-    const r = await fetch(url, { signal: AbortSignal.timeout(60000) })
-    if (!r.ok) throw new Error(`download HTTP ${r.status}`)
-    const buf = await r.arrayBuffer()
-    return b64encodeBytes(new Uint8Array(buf))
-  }
-
-  // Priority 1: OpenAI-compatible NVIDIA image generation API.
   try {
-    const r = await fetch('https://ai.api.nvidia.com/v1/images/generations', {
+    const r = await fetch('https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${key}`,
@@ -273,10 +265,11 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
         'Accept': 'application/json',
       },
       body: JSON.stringify({
-        model: 'black-forest-labs/flux-3-image-klein',
         prompt,
-        response_format: 'b64_json',
-        size: '1024x1024',
+        cfg_scale: 5,
+        aspect_ratio: ratio === '4:5' ? '4:5' : '1:1',
+        seed: 0,
+        steps: 30,
       }),
       signal: AbortSignal.timeout(90000),
     })
@@ -286,57 +279,17 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
     }
     const d: any = await r.json()
     let b64 = ''
-    const entry = d?.data?.[0]
-    if (entry && typeof entry.b64_json === 'string' && entry.b64_json.length > 50) {
-      b64 = entry.b64_json
-    } else if (entry && typeof entry.url === 'string' && entry.url) {
-      b64 = await urlToB64(entry.url)
-    } else {
-      const candidates = [d?.b64_json, d?.image, d?.base64, d?.data?.b64_json]
-      for (const c of candidates) {
-        if (typeof c === 'string' && c.length > 50) { b64 = c; break }
-      }
-    }
-    if (b64 && b64.length > 100) {
-      console.log('generateImageNvidia: provider=nvidia-nim flux-3-image-klein')
-      return cleanB64(b64)
-    }
-    errs.push('nvidia-nim flux-3-image-klein: empty image')
-  } catch (e) {
-    const msg = `nvidia-nim flux-3-image-klein: ${errText(e)}`
-    errs.push(msg)
-    console.error('generateImageNvidia:', msg)
-  }
-
-  // Priority 2: GenAI FLUX.1-dev endpoint.
-  try {
-    const r = await fetch('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 25, cfg_scale: 5, seed: 0 }),
-      signal: AbortSignal.timeout(90000),
-    })
-    if (!r.ok) {
-      const b = (await r.text().catch(() => '')).slice(0, 400)
-      throw new Error(`HTTP ${r.status}: ${b}`)
-    }
-    const d: any = await r.json()
-    let b64 = ''
-    const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.data?.image, d?.data?.artifacts?.[0]?.base64, d?.b64_json, d?.base64]
+    const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.b64_json]
     for (const c of candidates) {
       if (typeof c === 'string' && c.length > 50) { b64 = c; break }
     }
     if (b64 && b64.length > 100) {
-      console.log('generateImageNvidia: provider=nvidia-nim black-forest-labs/flux.1-dev')
+      console.log('generateImageNvidia: provider=nvidia-sd3-medium')
       return cleanB64(b64)
     }
-    errs.push('nvidia-nim black-forest-labs/flux.1-dev: empty image')
+    errs.push('nvidia-sd3-medium: empty image')
   } catch (e) {
-    const msg = `nvidia-nim black-forest-labs/flux.1-dev: ${errText(e)}`
+    const msg = `nvidia-sd3-medium: ${errText(e)}`
     errs.push(msg)
     console.error('generateImageNvidia:', msg)
   }

@@ -24,7 +24,7 @@ export const onRequestPost: any = async (ctx: any) => {
   let body: any
   try { body = await request.json() } catch { return json({ error: 'Bad JSON' }, 400) }
 
-  const { topik, user_id, brand } = body || {}
+  const { topik, user_id, brand, ratio } = body || {}
 
   if (!topik) return json({ error: 'Topik wajib' }, 400)
 
@@ -105,7 +105,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
   }
 
   const imageErrors: string[] = []
-  const nvidiaB64 = await generateImageNvidia(fullImagePrompt, env, imageErrors)
+  const nvidiaB64 = await generateImageNvidia(fullImagePrompt, env, imageErrors, ratio)
 
   if (nvidiaB64 && nvidiaB64.length > 100) {
     const imageMime = nvidiaB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
@@ -130,7 +130,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
       promo_headline: promoHeadline,
       image_base64: nvidiaB64,
       mime_type: imageMime,
-      provider: 'nvidia-nim',
+      provider: 'nvidia-sd3-medium',
       ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
     })
   }
@@ -158,6 +158,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
     alt_text: textRes.alt_text,
     promo_headline: promoHeadline,
     fallbackToClientHorde: true,
+    provider: 'client-horde-fallback',
     imagePrompt: fullImagePrompt,
     hordeApiKey,
     image_error: imageError,
