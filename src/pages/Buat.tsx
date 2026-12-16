@@ -37,7 +37,24 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     const img = new Image()
     if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Gambar gagal dimuat'))
+    img.onerror = async () => {
+      if (/^https:\/\//i.test(src)) {
+        try {
+          const res = await fetch(src, { mode: 'cors' })
+          if (!res.ok) throw new Error('fetch failed')
+          const blob = await res.blob()
+          const url = URL.createObjectURL(blob)
+          const img2 = new Image()
+          img2.onload = () => resolve(img2)
+          img2.onerror = () => reject(new Error('Gambar gagal dimuat'))
+          img2.src = url
+          return
+        } catch {
+          // fall through to reject
+        }
+      }
+      reject(new Error('Gambar gagal dimuat'))
+    }
     img.src = src
   })
 }
@@ -162,8 +179,7 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     },
     body: JSON.stringify({
       prompt,
-      params: { width: 512, height: 512, steps: 12, n: 1 },
-      models: ['Anima-Turbo-v1.1', 'Juggernaut XL', 'stable_diffusion'],
+      params: { width: 512, height: 512, steps: 14, n: 1 },
       r2: true,
     }),
   })
@@ -175,15 +191,19 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
   const id = startData?.id
   if (!id) throw new Error('AI Horde: tidak ada id')
 
-  const deadline = Date.now() + 55000
+  const deadline = Date.now() + 60000
   let done = false
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2500))
-    onProgress?.('Menunggu antrean jaringan komunitas...')
     const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`)
     if (!checkRes.ok) throw new Error(`AI Horde check gagal: ${checkRes.status}`)
     const checkData: any = await checkRes.json()
     if (checkData?.faulted) throw new Error('AI Horde: generasi gagal')
+    if (typeof checkData?.wait_time !== 'undefined') {
+      onProgress?.(`Menunggu antrean jaringan komunitas... estimasi ${checkData.wait_time}s`)
+    } else {
+      onProgress?.('Menunggu antrean jaringan komunitas...')
+    }
     if (checkData?.done === true) { done = true; break }
   }
   if (!done) throw new Error('AI Horde timeout')
@@ -204,117 +224,35 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
   throw new Error('AI Horde: format gambar tidak didukung')
 }
 
-function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  if (typeof (ctx as any).roundRect === 'function') {
-    (ctx as any).roundRect(x, y, w, h, r)
-  } else {
-    ctx.moveTo(x + r, y)
-    ctx.lineTo(x + w - r, y)
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r)
-    ctx.lineTo(x + w, y + h - r)
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
-    ctx.lineTo(x + r, y + h)
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r)
-    ctx.lineTo(x, y + r)
-    ctx.quadraticCurveTo(x, y, x + r, y)
-  }
-}
-
-function renderSmartPoster(topic: string, brand: any): string {
-  const size = 1024
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return ''
-  const brandColor = (brand && brand.warna_utama) || '#800020'
-
-  // Modern gradient background.
-  const g = ctx.createLinearGradient(0, 0, size, size)
-  g.addColorStop(0, '#14060a')
-  g.addColorStop(0.45, brandColor)
-  g.addColorStop(1, '#f3e3dd')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, size, size)
-
-  // Subtle geometric pattern: concentric rings.
-  ctx.save()
-  ctx.globalAlpha = 0.07
-  ctx.strokeStyle = '#ffffff'
-  ctx.lineWidth = 2
-  for (let i = 0; i < 14; i++) {
-    ctx.beginPath()
-    ctx.arc(size / 2, size / 2, 60 + i * 52, 0, Math.PI * 2)
-    ctx.stroke()
-  }
-  ctx.restore()
-
-  // Subtle dot grid.
-  ctx.save()
-  ctx.globalAlpha = 0.12
-  ctx.fillStyle = '#ffffff'
-  for (let y = 40; y < size; y += 46) {
-    for (let x = 40; x < size; x += 46) {
-      ctx.beginPath()
-      ctx.arc(x, y, 1.6, 0, Math.PI * 2)
-      ctx.fill()
+async function generateClientImage(prompt: string, apiKey: string, onProgress?: (m: string) => void): Promise<{ src: string; provider: string }> {
+  const key = apiKey || '0000000000'
+  // 1. Puter.js (primary client-side photorealistic generator)
+  onProgress?.('Memproses foto AI di browser (Puter.js)...')
+  try {
+    const puterFn = (window as any)?.puter?.ai?.txt2img
+    if (typeof puterFn === 'function') {
+      const puterImg: any = await puterFn(prompt)
+      let src = ''
+      if (typeof puterImg === 'string') src = puterImg
+      else if (puterImg && typeof puterImg.src === 'string') src = puterImg.src
+      else if (puterImg instanceof HTMLImageElement) src = puterImg.src
+      if (src) {
+        return { src, provider: 'puter-flux' }
+      }
+      throw new Error('Puter.js tidak mengembalikan gambar')
+    } else {
+      throw new Error('Puter.js tidak tersedia')
     }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Puter.js gagal'
+    onProgress?.(`Puter.js gagal: ${msg}. Mencoba jaringan komunitas...`)
   }
-  ctx.restore()
-
-  // Product frame.
-  const frameW = size * 0.62
-  const frameH = size * 0.46
-  const fx = (size - frameW) / 2
-  const fy = size * 0.18
-  ctx.save()
-  ctx.shadowColor = 'rgba(0,0,0,0.4)'
-  ctx.shadowBlur = 48
-  ctx.shadowOffsetY = 12
-  ctx.fillStyle = 'rgba(255,255,255,0.14)'
-  ctx.beginPath()
-  roundRectPath(ctx, fx, fy, frameW, frameH, 36)
-  ctx.fill()
-  ctx.shadowColor = 'transparent'
-  ctx.strokeStyle = 'rgba(255,255,255,0.4)'
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  roundRectPath(ctx, fx, fy, frameW, frameH, 36)
-  ctx.stroke()
-  ctx.restore()
-
-  // Simple product silhouette (cup) inside frame.
-  ctx.save()
-  ctx.fillStyle = 'rgba(255,255,255,0.22)'
-  const cx = size / 2
-  const cy = fy + frameH / 2
-  ctx.beginPath()
-  ctx.ellipse(cx, cy + 20, frameW * 0.18, frameH * 0.12, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = 'rgba(255,255,255,0.35)'
-  ctx.beginPath()
-  ctx.ellipse(cx, cy - 10, frameW * 0.15, frameH * 0.22, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-
-  // Promo typography.
-  const headline = (topic || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 34) || 'PROMO SPESIAL'
-  ctx.save()
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.shadowColor = 'rgba(0,0,0,0.45)'
-  ctx.shadowBlur = 16
-  ctx.fillStyle = '#ffffff'
-  ctx.font = '800 62px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-  ctx.fillText(headline, size / 2, size * 0.78)
-  ctx.shadowBlur = 0
-  ctx.fillStyle = 'rgba(255,255,255,0.88)'
-  ctx.font = '500 26px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-  ctx.fillText('Promo Spesial Hari Ini', size / 2, size * 0.86)
-  ctx.restore()
-
-  return canvas.toDataURL('image/png')
+  // 2. AI Horde (second backup)
+  const src = await generateHordeImage(prompt, key, onProgress)
+  if (!src) throw new Error('AI Horde tidak mengembalikan gambar')
+  return { src, provider: 'ai-horde' }
 }
+
 
 export default function Buat() {
   const [topik, setTopik] = useState('')
@@ -326,6 +264,9 @@ export default function Buat() {
   const [finalB64, setFinalB64] = useState<string>('')
   const [rawSrc, setRawSrc] = useState<string>('')
   const [progress, setProgress] = useState<string>('')
+  const [imagePrompt, setImagePrompt] = useState<string>('')
+  const [hordeApiKey, setHordeApiKey] = useState<string>('')
+  const [imageFailed, setImageFailed] = useState<boolean>(false)
   const [headline, setHeadline] = useState('')
   const [bannerStyle, setBannerStyle] = useState<BannerStyle>('maroon')
   const [overlayPos, setOverlayPos] = useState<OverlayPos>('top')
@@ -432,24 +373,41 @@ export default function Buat() {
       let imageSrc = ''
       let provider = data.provider || 'nvidia-nim'
 
-      if (data.fallbackToClientHorde) {
-        setProgress('Kuota server utama penuh, memproses via jaringan komunitas...')
+      const clientPrompt = data.imagePrompt || `Photorealistic commercial food photography of: ${topik}`
+      setImagePrompt(clientPrompt)
+      setHordeApiKey(data.hordeApiKey || '')
+      setImageFailed(false)
+
+      const needClientImage = data.fallbackToClientHorde || !data.image_base64
+      if (needClientImage) {
+        setProgress('Server utama tidak mengembalikan foto, memproses di browser...')
         try {
-          imageSrc = await generateHordeImage(data.imagePrompt, data.hordeApiKey, (m) => setProgress(m))
-          if (!imageSrc) throw new Error('empty')
-          provider = 'ai-horde'
-        } catch {
-          setProgress('Gagal via jaringan komunitas, menggunakan poster cerdas...')
-          imageSrc = renderSmartPoster(topik, brand)
-          provider = 'smart-canvas-poster'
+          const r = await generateClientImage(clientPrompt, data.hordeApiKey || '', (m) => setProgress(m))
+          imageSrc = r.src
+          provider = r.provider
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : 'Semua penyedia foto AI gagal'
+          // Keep caption available; store result without image.
+          const resultData = { ...data, image_base64: '', provider: 'none', imagePrompt: clientPrompt }
+          setResult(resultData as any)
+          setImageFailed(true)
+          setProgress('')
+          setError(`Foto AI gagal dibuat: ${msg}. Caption tetap tersedia. Coba lagi.`)
+          setLoading(false)
+          return
         }
       } else {
         imageSrc = data.image_base64 ? b64ToDataUrl(data.image_base64) : ''
       }
 
       if (!imageSrc) {
-        imageSrc = renderSmartPoster(topik, brand)
-        provider = 'smart-canvas-poster'
+        const resultData = { ...data, image_base64: '', provider: 'none', imagePrompt: clientPrompt }
+        setResult(resultData as any)
+        setImageFailed(true)
+        setProgress('')
+        setError('Foto AI gagal dibuat: tidak ada gambar. Caption tetap tersedia. Coba lagi.')
+        setLoading(false)
+        return
       }
 
       const resultData = { ...data, image_base64: imageSrc.startsWith('data:') ? imageSrc.replace(/^data:[^,]+,/, '') : '', provider }
@@ -463,14 +421,11 @@ export default function Buat() {
 
       let final = await compose(imageSrc, data.tier, brand, hl, 'maroon', 'top')
       if (!final) {
-        const fallbackSrc = renderSmartPoster(topik, brand)
-        setRawSrc(fallbackSrc)
-        final = await compose(fallbackSrc, data.tier, brand, hl, 'maroon', 'top')
-        if (!final) {
-          const b64 = stripB64(fallbackSrc)
-          setFinalB64(b64)
-          final = b64
-        }
+        setError('Gagal render gambar. Coba lagi.')
+        setImageFailed(true)
+        setProgress('')
+        setLoading(false)
+        return
       }
 
       // upload final
@@ -505,6 +460,57 @@ export default function Buat() {
       setProgress('')
     } catch (e) {
       setProgress('')
+      setError(e instanceof Error ? e.message : 'Gagal')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const retryGenerateImage = async () => {
+    if (!imagePrompt) { generate(); return }
+    setError('')
+    setImageFailed(false)
+    setLoading(true)
+    setProgress('')
+    try {
+      const brand = getBrand()
+      const tier = result?.tier || 'FREE'
+      const hl = (headline || (result?.promo_headline || autoHeadline(topik))).slice(0, 48)
+      if (!headline) setHeadline(hl)
+      setProgress('Memproses ulang foto AI...')
+      const r = await generateClientImage(imagePrompt, hordeApiKey, (m) => setProgress(m))
+      const src = r.src
+      setRawSrc(src)
+      let final = await compose(src, tier, brand, hl, bannerStyle, overlayPos)
+      if (!final) throw new Error('Gagal render gambar')
+
+      const up = await fetch('/api/media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: user?.id, mime_type: 'image/jpeg', data_base64: final }),
+      })
+      const upd = await up.json()
+      if (!up.ok) throw new Error(upd.error || 'Upload gagal')
+      const mid = upd.media_id
+      setFinalMediaId(mid)
+
+      await fetch('/api/content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: user?.id,
+          topik,
+          image_media_id: mid,
+          caption: result?.caption,
+          hashtags: result?.hashtags,
+          alt_text: result?.alt_text,
+          status: 'draft',
+        }),
+      })
+      setProgress('')
+    } catch (e) {
+      setProgress('')
+      setImageFailed(true)
       setError(e instanceof Error ? e.message : 'Gagal')
     } finally {
       setLoading(false)
@@ -608,6 +614,14 @@ export default function Buat() {
 
       {progress && <div className="mt-3 text-xs text-center text-stone-600">{progress}</div>}
       {error && <div className="mt-3 text-xs text-center text-red-600">{error}</div>}
+      {imageFailed && (
+        <div className="mt-2 text-center">
+          <button onClick={retryGenerateImage} disabled={loading}
+            className="bg-[#800020] text-white text-xs font-semibold px-4 py-2 rounded-xl hover:bg-[#5A0016] transition disabled:opacity-60">
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {result && (
         <div className="mt-6 space-y-3">
