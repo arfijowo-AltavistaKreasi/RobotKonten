@@ -5,8 +5,9 @@ import { isFreeUnlimited } from '../../shared/quota'
 type Ratio = '1:1' | '4:5'
 type BannerStyle = 'maroon' | 'white' | 'none'
 type OverlayPos = 'top' | 'middle' | 'bottom'
-type ResultTab = 'instagram' | 'whatsapp' | 'reels'
+type ResultTab = 'facebook' | 'instagram' | 'tiktok' | 'threads' | 'whatsapp' | 'reels'
 
+interface PlatformCap { caption: string; jumlah_karakter: number }
 interface GenResult {
   tier: string
   used: number
@@ -18,7 +19,13 @@ interface GenResult {
   wa_broadcast: string
   reels_script: string
   promo_headline?: string
+  promo_headlines?: string[]
   tips?: string
+  strategi_singkat?: string
+  facebook?: PlatformCap
+  instagram?: PlatformCap
+  tiktok?: PlatformCap
+  threads?: { posts: string[] }
 }
 
 function getUser() {
@@ -202,6 +209,13 @@ function drawWatermark(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement)
   ctx.restore()
 }
 
+const TEMPLATES = [
+  { id: 'kuliner', label: 'Kuliner', text: 'Promo [nama menu] [diskon/paket] hari ini di [nama kedai]' },
+  { id: 'fashion', label: 'Fashion', text: 'Koleksi [nama produk] baru tiba, [warna/model] dengan harga [harga]' },
+  { id: 'jasa', label: 'Jasa', text: 'Layanan [nama jasa] untuk [target], hasil [manfaat] dengan harga mulai [harga]' },
+  { id: 'umum', label: 'Umum', text: 'Promo [nama produk/layanan] spesial [event] untuk [target audiens]' },
+]
+
 export default function Buat() {
   const [topik, setTopik] = useState('')
   const [ratio, setRatio] = useState<Ratio>('1:1')
@@ -216,6 +230,9 @@ export default function Buat() {
   const [audioB64, setAudioB64] = useState<string>('')
   const [recording, setRecording] = useState(false)
   const [activeTab, setActiveTab] = useState<ResultTab>('instagram')
+  const [hashtagCount, setHashtagCount] = useState(5)
+  const [template, setTemplate] = useState('')
+  const [promoHeadlines, setPromoHeadlines] = useState<string[]>([])
   const [headline, setHeadline] = useState('')
   const [bannerStyle, setBannerStyle] = useState<BannerStyle>('maroon')
   const [overlayPos, setOverlayPos] = useState<OverlayPos>('top')
@@ -366,6 +383,7 @@ export default function Buat() {
           imageMime: 'image/jpeg',
           audio: audioB64 || undefined,
           audioMime: 'audio/webm',
+          hashtagCount,
         }),
       })
       const data = await res.json()
@@ -382,9 +400,17 @@ export default function Buat() {
         wa_broadcast: data.wa_broadcast || '',
         reels_script: data.reels_script || '',
         promo_headline: data.promo_headline,
+        promo_headlines: data.promo_headlines,
         tips: data.tips,
+        strategi_singkat: data.strategi_singkat,
+        facebook: data.facebook,
+        instagram: data.instagram,
+        tiktok: data.tiktok,
+        threads: data.threads,
       }
       setResult(resultData)
+      setPromoHeadlines(data.promo_headlines || (data.promo_headline ? [data.promo_headline] : []))
+      if (data.promo_headline) setHeadline(data.promo_headline)
 
       // use product image as the photo for compose; fallback to none
       let mediaId: number | null = null
@@ -511,6 +537,24 @@ export default function Buat() {
               className="w-full mt-1 px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#800020]" />
           </div>
           <div>
+            <label className="text-xs font-medium text-stone-700">Template Bidang Usaha</label>
+            <select value={template} onChange={(e) => {
+              const t = TEMPLATES.find((x) => x.id === e.target.value)
+              setTemplate(e.target.value)
+              if (t) setTopik(t.text)
+            }}
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#800020]">
+              <option value="">Pilih template (opsional)</option>
+              {TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-stone-700">Jumlah Hashtag</label>
+            <input type="number" min={1} max={10} value={hashtagCount}
+              onChange={(e) => setHashtagCount(Math.min(10, Math.max(1, Number(e.target.value) || 5)))}
+              className="w-full mt-1 px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#800020]" />
+          </div>
+          <div>
             <label className="text-xs font-medium text-stone-700">Rasio Gambar</label>
             <select value={ratio} onChange={(e) => setRatio(e.target.value as Ratio)}
               className="w-full mt-1 px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#800020]">
@@ -559,6 +603,16 @@ export default function Buat() {
           {rawSrc && (
             <div className="bg-white rounded-2xl border border-stone-200 p-3 space-y-2">
               <div className="text-xs font-medium text-stone-700">Teks Promo di Gambar</div>
+              {promoHeadlines.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {promoHeadlines.map((h, i) => (
+                    <button key={i} onClick={() => setHeadline(h)}
+                      className={`text-[11px] px-2 py-1 rounded-lg border ${headline === h ? 'bg-[#800020] text-white border-[#800020]' : 'border-stone-300 text-stone-700'}`}>
+                      Varian {i + 1}: {h}
+                    </button>
+                  ))}
+                </div>
+              )}
               <input value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={48}
                 placeholder="Contoh: JUMAT BERKAH • KOPI 12RB"
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm focus:outline-none focus:border-[#800020]" />
@@ -587,20 +641,47 @@ export default function Buat() {
 
           {/* Multi-platform tabs */}
           <div className="bg-white rounded-2xl border border-stone-200 p-3">
-            <div className="flex gap-2 mb-3">
-              {(['instagram', 'whatsapp', 'reels'] as ResultTab[]).map((t) => (
+            <div className="flex gap-2 mb-3 overflow-x-auto">
+              {(['facebook', 'instagram', 'tiktok', 'threads', 'whatsapp', 'reels'] as ResultTab[]).map((t) => (
                 <button key={t} onClick={() => setActiveTab(t)}
-                  className={`text-xs px-3 py-1.5 rounded-xl border ${activeTab === t ? 'bg-[#800020] text-white border-[#800020]' : 'border-stone-300 text-stone-700'}`}>
-                  {t === 'instagram' ? 'Instagram' : t === 'whatsapp' ? 'WhatsApp' : 'TikTok/Reels'}
+                  className={`text-xs px-3 py-1.5 rounded-xl border whitespace-nowrap ${activeTab === t ? 'bg-[#800020] text-white border-[#800020]' : 'border-stone-300 text-stone-700'}`}>
+                  {t === 'facebook' ? 'Facebook' : t === 'instagram' ? 'Instagram' : t === 'tiktok' ? 'TikTok' : t === 'threads' ? 'Threads' : t === 'whatsapp' ? 'WhatsApp' : 'Reels'}
                 </button>
               ))}
             </div>
+            {activeTab === 'facebook' && (
+              <div className="space-y-2">
+                {result.strategi_singkat && <p className="text-[11px] text-stone-500 italic">{result.strategi_singkat}</p>}
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.facebook?.caption || result.caption}</p>
+                <p className="text-[11px] text-stone-400">{result.facebook?.jumlah_karakter || 0} karakter</p>
+                <button onClick={() => copyText(result.facebook?.caption || result.caption)}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Caption Facebook</button>
+              </div>
+            )}
             {activeTab === 'instagram' && (
               <div className="space-y-2">
-                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.caption}</p>
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.instagram?.caption || result.caption}</p>
                 <p className="text-xs text-[#800020]">{result.hashtags}</p>
-                <button onClick={() => copyText(`${result.caption}\n\n${result.hashtags}`)}
+                <p className="text-[11px] text-stone-400">{result.instagram?.jumlah_karakter || 0} karakter</p>
+                <button onClick={() => copyText(`${result.instagram?.caption || result.caption}\n\n${result.hashtags}`)}
                   className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Caption IG</button>
+              </div>
+            )}
+            {activeTab === 'tiktok' && (
+              <div className="space-y-2">
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.tiktok?.caption || result.caption}</p>
+                <p className="text-[11px] text-stone-400">{result.tiktok?.jumlah_karakter || 0} karakter</p>
+                <button onClick={() => copyText(result.tiktok?.caption || result.caption)}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Caption TikTok</button>
+              </div>
+            )}
+            {activeTab === 'threads' && (
+              <div className="space-y-2">
+                {(result.threads?.posts || []).map((p, i) => (
+                  <div key={i} className="border border-stone-200 rounded-xl p-2 text-sm whitespace-pre-wrap">{p}</div>
+                ))}
+                <button onClick={() => copyText((result.threads?.posts || []).join('\n\n'))}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Threads</button>
               </div>
             )}
             {activeTab === 'whatsapp' && (

@@ -45,6 +45,12 @@ export interface TextResult {
   wa_broadcast?: string
   reels_script?: string
   errors?: string[]
+  strategi_singkat?: string
+  facebook?: { caption: string; jumlah_karakter: number }
+  instagram?: { caption: string; jumlah_karakter: number }
+  tiktok?: { caption: string; jumlah_karakter: number }
+  threads?: { posts: string[] }
+  promo_headlines?: string[]
 }
 
 function errText(e: unknown): string {
@@ -114,6 +120,7 @@ export async function generateRawText(parts: any[], env: any): Promise<{ text: s
               temperature: 0.7,
               max_tokens: 4096,
               reasoning_effort: 'low',
+              response_format: { type: 'json_object' },
             }),
             signal: AbortSignal.timeout(25000),
           })
@@ -146,10 +153,11 @@ export async function generateRawText(parts: any[], env: any): Promise<{ text: s
         const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${env.RobotKonten_OR_API}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: 'openrouter/free',
-            messages: [{ role: 'user', content: textPrompt }],
-          }),
+                      body: JSON.stringify({
+              model: 'openrouter/free',
+              messages: [{ role: 'user', content: textPrompt }],
+              response_format: { type: 'json_object' },
+            }),
           signal: AbortSignal.timeout(30000),
         })
         if (r.ok) {
@@ -234,6 +242,32 @@ function extractStringField(text: string, field: string): string {
   try { return String(JSON.parse(`"${m[1]}"`)).trim() } catch { return m[1].trim() }
 }
 
+function extractHashtags(caption: string): string {
+  const m = caption.match(/(#[\w\u00C0-\u024F]+(?:\s+#[\w\u00C0-\u024F]+)*)\s*$/)
+  return m ? m[1].trim() : ''
+}
+
+export function parseAndValidateContent(rawAiResponse: string): any {
+  const cleaned = rawAiResponse.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim()
+  const data = JSON.parse(cleaned)
+  if (data.facebook?.caption) {
+    data.facebook.caption = data.facebook.caption.slice(0, 5000)
+    data.facebook.jumlah_karakter = data.facebook.caption.length
+  }
+  if (data.instagram?.caption) {
+    data.instagram.caption = data.instagram.caption.slice(0, 2200)
+    data.instagram.jumlah_karakter = data.instagram.caption.length
+  }
+  if (data.tiktok?.caption) {
+    data.tiktok.caption = data.tiktok.caption.slice(0, 2200)
+    data.tiktok.jumlah_karakter = data.tiktok.caption.length
+  }
+  if (Array.isArray(data.threads?.posts)) {
+    data.threads.posts = data.threads.posts.map((post: any) => String(post).slice(0, 500))
+  }
+  return data
+}
+
 function parseText(raw: string): TextResult {
   const cleaned = raw.replace(/```json/gi, '').replace(/```/g, '')
   const m = cleaned.match(/\{[\s\S]*\}/)
@@ -252,16 +286,31 @@ function parseText(raw: string): TextResult {
       } catch {}
     }
   }
-  if (obj && obj.caption) {
+  if (obj && (obj.caption || obj.instagram || obj.facebook || obj.tiktok || obj.threads)) {
+    const fbRaw = cleanCaption(String(obj?.facebook?.caption || '').trim()).slice(0, 5000)
+    const igRaw = cleanCaption(String(obj?.instagram?.caption || obj.caption || '').trim()).slice(0, 2200)
+    const tkRaw = cleanCaption(String(obj?.tiktok?.caption || '').trim()).slice(0, 2200)
+    const threadsRaw = (Array.isArray(obj?.threads?.posts) ? obj.threads.posts : []).map((p: any) => String(p).trim().slice(0, 500)).filter(Boolean)
+    const igCaption = igRaw
+    const hashtags = String(obj.hashtags || '').trim() || extractHashtags(igCaption)
+    const headline = String(obj.promo_headline || '').trim()
+    const headlinesRaw = Array.isArray(obj.promo_headlines) ? obj.promo_headlines : (headline ? [headline] : [])
+    const headlines = headlinesRaw.map((h: any) => String(h).trim()).filter(Boolean)
     return {
-      caption: cleanCaption(String(obj.caption || '').trim()),
-      hashtags: String(obj.hashtags || '').trim(),
+      caption: igCaption,
+      hashtags: hashtags || '#RobotKonten',
       alt_text: String(obj.alt_text || '').trim(),
       image_prompt: String(obj.image_prompt || '').trim(),
-      promo_headline: String(obj.promo_headline || '').trim(),
+      promo_headline: headline,
       tips: String(obj.tips || '').trim(),
       wa_broadcast: String(obj.wa_broadcast || obj.whatsapp || '').trim(),
       reels_script: String(obj.reels_script || obj.tiktok_script || obj.script || '').trim(),
+      strategi_singkat: String(obj.strategi_singkat || '').trim(),
+      facebook: (obj.facebook || fbRaw) ? { caption: fbRaw, jumlah_karakter: fbRaw.length } : undefined,
+      instagram: (obj.instagram || igRaw) ? { caption: igRaw, jumlah_karakter: igRaw.length } : undefined,
+      tiktok: (obj.tiktok || tkRaw) ? { caption: tkRaw, jumlah_karakter: tkRaw.length } : undefined,
+      threads: threadsRaw.length ? { posts: threadsRaw } : (obj.threads ? { posts: threadsRaw } : undefined),
+      promo_headlines: headlines.length ? headlines : (headline ? [headline] : undefined),
     }
   }
   const caption = extractStringField(cleaned, 'caption')
