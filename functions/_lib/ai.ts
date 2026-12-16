@@ -65,32 +65,84 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
 const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
-// Image generation: Workers AI only. Gemini image is 429 on free tier (removed).
-// NVIDIA hosted preview returns CONTENT_FILTERED for everyday prompts and is not
-// licensed for commercial production (removed). Production needs Workers Paid.
-// FLUX.2 klein needs multipart input; flux-1-schnell is the lighter final fallback.
-const WORKERS_IMAGE_MODELS = [
-  '@cf/black-forest-labs/flux-2-klein-9b',
-  '@cf/black-forest-labs/flux-2-klein-4b',
-  '@cf/black-forest-labs/flux-1-schnell',
-]
+// Image generation: 3-tier fallback handled in generateImage below.
+// Layer 1 = Cloudflare Workers AI flux-1-schnell (steps: 4).
+// Layer 2 = AI Horde (RobotKonten_Horde_AI). Layer 3 = Pollinations.ai.
+const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
-async function workersAiImage(model: string, prompt: string, width: number, height: number, env: any): Promise<any> {
-  if (model.includes('flux-2-')) {
-    const form = new FormData()
-    form.append('prompt', prompt)
-    form.append('width', String(width))
-    form.append('height', String(height))
-    form.append('guidance', '3.5')
-    const formResponse = new Response(form)
-    return env.AI.run(model, {
-      multipart: {
-        body: formResponse.body,
-        contentType: formResponse.headers.get('content-type') || 'multipart/form-data',
-      },
-    })
+async function hordeImage(prompt: string, env: any): Promise<string> {
+  const key = env.RobotKonten_Horde_AI || '0000000000'
+  const startRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': key,
+      'Client-Agent': 'robotkonten:1.0:cloudflare-worker',
+    },
+    body: JSON.stringify({
+      prompt,
+      params: { width: 1024, height: 1024, steps: 20, n: 1 },
+      models: ['Flux.1-Schnell fp8', 'Deliberate', 'AlbedoBase XL (SDXL)'],
+      r2: true,
+    }),
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!startRes.ok) {
+    const body = (await startRes.text().catch(() => '')).slice(0, 300)
+    throw new Error(`horde start HTTP ${startRes.status}: ${body}`)
   }
-  return env.AI.run(model, { prompt, steps: 4 })
+  const startData: any = await startRes.json()
+  const id = startData?.id
+  if (!id) throw new Error('horde: no generation id')
+
+  const deadline = Date.now() + 28000
+  let done = false
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`, {
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!checkRes.ok) throw new Error(`horde check HTTP ${checkRes.status}`)
+    const checkData: any = await checkRes.json()
+    if (checkData?.faulted) throw new Error('horde: generation faulted')
+    if (checkData?.done === true) { done = true; break }
+  }
+  if (!done) throw new Error('horde: timeout waiting for completion')
+
+  const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${id}`, {
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!statusRes.ok) throw new Error(`horde status HTTP ${statusRes.status}`)
+  const statusData: any = await statusRes.json()
+  const img = statusData?.generations?.[0]?.img
+  if (!img) throw new Error('horde: no image in status')
+  if (typeof img === 'string' && /^https?:\/\//.test(img)) {
+    const imgRes = await fetch(img, { signal: AbortSignal.timeout(20000) })
+    if (!imgRes.ok) throw new Error(`horde image download HTTP ${imgRes.status}`)
+    return b64encodeBytes(new Uint8Array(await imgRes.arrayBuffer()))
+  }
+  if (typeof img === 'string') {
+    const m = img.match(/^data:[^;]+;base64,(.+)$/)
+    return m ? m[1] : img
+  }
+  throw new Error('horde: unsupported image format')
+}
+
+async function pollinationsImage(prompt: string, env: any): Promise<string> {
+  let url: string
+  if (env.POLLINATIONS_API_KEY) {
+    url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?model=flux&width=1024&height=1024&nologo=true`
+  } else {
+    url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true`
+  }
+  const headers: any = {}
+  if (env.POLLINATIONS_API_KEY) headers['Authorization'] = `Bearer ${env.POLLINATIONS_API_KEY}`
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) })
+  if (!res.ok) {
+    const body = (await res.text().catch(() => '')).slice(0, 300)
+    throw new Error(`pollinations HTTP ${res.status}: ${body}`)
+  }
+  return b64encodeBytes(new Uint8Array(await res.arrayBuffer()))
 }
 
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
@@ -300,26 +352,57 @@ function parseText(raw: string): TextResult {
   }
 }
 
-export async function generateImage(prompt: string, ratio: string, env: any, errs: string[] = []): Promise<string> {
-  const { width, height } = dimsForRatio(ratio)
+export interface ImageResult {
+  image: string
+  provider: string
+}
 
-  // Workers AI. FLUX.2 klein (multipart) gives the best quality; flux-1-schnell is last.
-  for (const model of WORKERS_IMAGE_MODELS) {
-    try {
-      const res: any = await withTimeout(Promise.resolve(workersAiImage(model, prompt, width, height, env)), 45000, `Workers AI ${model}`)
-      const b64 = res?.image || res?.result?.image || res?.response?.image || await readStreamToB64(res)
-      if (b64 && typeof b64 === 'string' && b64.length > 100) {
-        console.log(`generateImage: provider=workers-ai model=${model}`)
-        return b64
-      }
-      errs.push(`workers-ai-image ${model}: no image data`)
-      console.error(`generateImage: Workers AI ${model} returned no image`, JSON.stringify(res)?.slice(0, 500))
-    } catch (e) {
-      errs.push(`workers-ai-image ${model}: ${errText(e)}`)
-      console.error(`generateImage: Workers AI ${model} failed:`, errText(e))
+export async function generateImage(prompt: string, env: any, errs: string[] = []): Promise<ImageResult> {
+  // Layer 1: Cloudflare Workers AI flux-1-schnell (steps: 4).
+  try {
+    const res: any = await withTimeout(
+      Promise.resolve(env.AI.run(WORKERS_IMAGE_MODEL, { prompt, steps: 4 })),
+      45000,
+      'Workers AI flux-1-schnell',
+    )
+    const b64 = res?.image || res?.result?.image || res?.response?.image || (await readStreamToB64(res))
+    if (b64 && typeof b64 === 'string' && b64.length > 100) {
+      console.log('generateImage: provider=cloudflare-flux-schnell')
+      return { image: b64, provider: 'cloudflare-flux-schnell' }
     }
+    errs.push('workers-ai-image flux-1-schnell: no image data')
+    console.error('generateImage: Workers AI flux-1-schnell returned no image', JSON.stringify(res)?.slice(0, 500))
+  } catch (e) {
+    errs.push(`workers-ai-image flux-1-schnell: ${errText(e)}`)
+    console.error('generateImage: Workers AI flux-1-schnell failed:', errText(e))
+  }
+
+  // Layer 2: AI Horde (RobotKonten_Horde_AI).
+  try {
+    const b64 = await withTimeout(hordeImage(prompt, env), 32000, 'AI Horde')
+    if (b64 && typeof b64 === 'string' && b64.length > 100) {
+      console.log('generateImage: provider=ai-horde')
+      return { image: b64, provider: 'ai-horde' }
+    }
+    errs.push('ai-horde: no image data')
+  } catch (e) {
+    errs.push(`ai-horde: ${errText(e)}`)
+    console.error('generateImage: AI Horde failed:', errText(e))
+  }
+
+  // Layer 3: Pollinations.ai fallback.
+  try {
+    const b64 = await withTimeout(pollinationsImage(prompt, env), 35000, 'Pollinations')
+    if (b64 && typeof b64 === 'string' && b64.length > 100) {
+      console.log('generateImage: provider=pollinations-fallback')
+      return { image: b64, provider: 'pollinations-fallback' }
+    }
+    errs.push('pollinations: no image data')
+  } catch (e) {
+    errs.push(`pollinations: ${errText(e)}`)
+    console.error('generateImage: Pollinations failed:', errText(e))
   }
 
   console.error('generateImage: all providers failed')
-  return ''
+  return { image: '', provider: 'none' }
 }

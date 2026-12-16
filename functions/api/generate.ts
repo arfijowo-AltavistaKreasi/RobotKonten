@@ -16,7 +16,7 @@ export const onRequestPost: any = async (ctx: any) => {
   let body: any
   try { body = await request.json() } catch { return json({ error: 'Bad JSON' }, 400) }
 
-  const { topik, ratio, user_id, brand } = body || {}
+  const { topik, user_id, brand } = body || {}
   if (!topik) return json({ error: 'Topik wajib' }, 400)
 
   const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anon'
@@ -97,7 +97,8 @@ Hasilkan JSON valid tanpa markdown dengan field:
   }
 
   const imageErrors: string[] = []
-  const imageB64 = await generateImage(imagePrompt, ratio || '1:1', env, imageErrors)
+  const imageResult = await generateImage(imagePrompt, env, imageErrors)
+  const imageB64 = imageResult.image
   // NVIDIA returns JPEG bytes, Workers AI returns PNG. Detect from the base64 prefix.
   const imageMime = imageB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
 
@@ -129,6 +130,6 @@ Hasilkan JSON valid tanpa markdown dengan field:
     promo_headline: promoHeadline,
     image_base64: imageB64,
     mime_type: imageMime,
-    ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
+    ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors, provider: imageResult.provider } } : {}),
   })
 }
