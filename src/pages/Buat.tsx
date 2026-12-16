@@ -216,6 +216,26 @@ const TEMPLATES = [
   { id: 'umum', label: 'Umum', text: 'Promo [nama produk/layanan] spesial [event] untuk [target audiens]' },
 ]
 
+function lintResult(r: GenResult, hc: number): string[] {
+  const w: string[] = []
+  const fb = r.facebook?.caption || ''
+  const ig = r.instagram?.caption || r.caption || ''
+  const tk = r.tiktok?.caption || ''
+  const th = r.threads?.posts || []
+  if (fb && (fb.length < 300 || fb.length > 800)) w.push(`Facebook: panjang ${fb.length} karakter (target 300-800).`)
+  if (ig && (ig.length < 400 || ig.length > 1000)) w.push(`Instagram: panjang ${ig.length} karakter (target 400-1000).`)
+  if (tk && (tk.length < 150 || tk.length > 300)) w.push(`TikTok: panjang ${tk.length} karakter (target 150-300).`)
+  th.forEach((p, i) => { if (p.length > 450) w.push(`Threads post ${i + 1}: ${p.length} karakter (maks 450).`) })
+  const igTags = (ig.match(/#[\w\u00C0-\u024F]+/g) || []).length
+  const tkTags = (tk.match(/#[\w\u00C0-\u024F]+/g) || []).length
+  if (ig && igTags !== hc) w.push(`Instagram: ${igTags} hashtag (target ${hc}).`)
+  if (tk && tkTags !== hc && tkTags > 0) w.push(`TikTok: ${tkTags} hashtag (target ${hc}).`)
+  const ctaWords = /hubungi|pesan|order|klik|chat|wa|beli|cek|kunjungi|daftar/i
+  if (ig && !ctaWords.test(ig)) w.push('Instagram: CTA tidak terdeteksi.')
+  if (fb && !ctaWords.test(fb)) w.push('Facebook: CTA tidak terdeteksi.')
+  return w
+}
+
 export default function Buat() {
   const [topik, setTopik] = useState('')
   const [ratio, setRatio] = useState<Ratio>('1:1')
@@ -698,6 +718,16 @@ export default function Buat() {
                   className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Script Reels</button>
               </div>
             )}
+            {(() => {
+              const ws = lintResult(result, hashtagCount)
+              if (ws.length === 0) return null
+              return (
+                <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 space-y-1">
+                  <div className="font-medium">Catatan kualitas:</div>
+                  {ws.map((x, i) => <div key={i}>• {x}</div>)}
+                </div>
+              )
+            })()}
             {result.alt_text && (
               <div className="mt-3 text-xs text-stone-500">
                 <span className="font-medium">ALT:</span> {result.alt_text}
