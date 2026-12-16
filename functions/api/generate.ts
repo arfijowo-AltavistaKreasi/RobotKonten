@@ -28,14 +28,18 @@ export const onRequestPost: any = async (ctx: any) => {
 
   // Force Pollinations fallback (called by client after Horde failure).
   if (forcePollinations) {
-    const prompt = imagePrompt || (topik ? `Photorealistic commercial food photography of: ${topik}.` : '')
-    const b64 = await generateImagePollinations(prompt, env)
-    const imageMime = b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
-    return json({
-      provider: 'pollinations-fallback',
-      image_base64: b64,
-      mime_type: imageMime,
-    })
+    try {
+      const prompt = imagePrompt || (topik ? `Photorealistic commercial food photography of: ${topik}.` : '')
+      const b64 = await generateImagePollinations(prompt, env)
+      const imageMime = b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
+      return json({
+        provider: 'pollinations-fallback',
+        image_base64: b64,
+        mime_type: imageMime,
+      })
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : 'Pollinations gagal' }, 500)
+    }
   }
 
   if (!topik) return json({ error: 'Topik wajib' }, 400)

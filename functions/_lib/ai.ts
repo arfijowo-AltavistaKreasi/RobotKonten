@@ -70,11 +70,14 @@ const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v
 const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
 export async function generateImagePollinations(prompt: string, env: any): Promise<string> {
+  // Pollinations builds the image via a GET URL, so keep the prompt short to
+  // avoid oversized URLs (and Worker 1101 errors) on long image prompts.
+  const safePrompt = (prompt || '').slice(0, 400)
   let url: string
   if (env.POLLINATIONS_API_KEY) {
-    url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?model=flux&width=1024&height=1024&nologo=true`
+    url = `https://gen.pollinations.ai/image/${encodeURIComponent(safePrompt)}?model=flux&width=1024&height=1024&nologo=true`
   } else {
-    url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=768&nologo=true`
+    url = `https://image.pollinations.ai/prompt/${encodeURIComponent(safePrompt)}?width=768&height=768&nologo=true`
   }
   const headers: any = {}
   if (env.POLLINATIONS_API_KEY) headers['Authorization'] = `Bearer ${env.POLLINATIONS_API_KEY}`
