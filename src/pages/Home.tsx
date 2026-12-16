@@ -7,12 +7,12 @@ export default function Home() {
   const [open, setOpen] = useState(false)
   const [freeUnlimited] = useState(() => isFreeUnlimited())
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <section className="text-center">
         <span className="inline-block text-xs px-3 py-1 rounded-full bg-[#F3E6EA] text-[#800020] mb-3">
           ✨ Asisten AI Konten Sosmed UMKM
         </span>
-        <h1 className="text-2xl font-bold text-[#1E1B18] leading-tight">
+        <h1 className="text-xl font-bold text-[#1E1B18] leading-tight">
           Bikin Foto & Caption Sosmed Siap Posting dalam 30 Detik
         </h1>
         <p className="text-sm text-stone-600 mt-2">
@@ -42,7 +42,7 @@ export default function Home() {
             { n: '2', t: 'Proses AI Otomatis', d: 'Foto + caption + ALT text instan' },
             { n: '3', t: 'Bagikan ke Sosmed', d: 'Jadwal & pengingat PWA' },
           ].map((s) => (
-            <div key={s.n} className="flex gap-3 items-start bg-white rounded-2xl p-3 border border-stone-200">
+            <div key={s.n} className="flex gap-3 items-start bg-white rounded-2xl p-4 border border-stone-200">
               <div className="w-8 h-8 rounded-full bg-[#800020] text-white flex items-center justify-center font-bold text-sm shrink-0">
                 {s.n}
               </div>

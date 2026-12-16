@@ -42,6 +42,8 @@ export interface TextResult {
   image_prompt: string
   promo_headline: string
   tips: string
+  wa_broadcast?: string
+  reels_script?: string
   errors?: string[]
 }
 
@@ -50,15 +52,14 @@ function errText(e: unknown): string {
   return String(e)
 }
 
-// Model IDs. Prioritize gemini-2.5-flash (with gemini-2.0-flash fallback) to avoid 429 limits.
 const GEMINI_TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
-// Image generation: NVIDIA NIM (RobotKonten_Nvidia_API) is primary; client-side AI Horde then Smart Canvas poster fallback.
 
-export async function generateText(prompt: string, env: any): Promise<TextResult> {
+export async function generateRawText(parts: any[], env: any): Promise<{ text: string; errors: string[] }> {
   const errs: string[] = []
+  const hasMedia = parts.some((p) => p && p.inlineData)
 
-  // 1. Gemini
+  // 1. Gemini multimodal/text
   if (env.API_KEY_GEMINI) {
     for (const model of GEMINI_TEXT_MODELS) {
       try {
@@ -66,31 +67,30 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
           method: 'POST',
           headers: { 'x-goog-api-key': env.API_KEY_GEMINI, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts }],
             generationConfig: { responseMimeType: 'application/json', temperature: 0.8 },
           }),
-          signal: AbortSignal.timeout(35000),
+          signal: AbortSignal.timeout(45000),
         })
         if (r.ok) {
           const d: any = await r.json()
-          const parts: any[] = d?.candidates?.[0]?.content?.parts || []
-          const t = parts.map((p) => p?.text || '').join('')
+          const ps: any[] = d?.candidates?.[0]?.content?.parts || []
+          const t = ps.map((p) => p?.text || '').join('')
           if (t && t.trim()) {
-            console.log(`generateText: provider=gemini model=${model}`)
-            return parseText(t)
+            console.log(`generateRawText: provider=gemini model=${model}`)
+            return { text: t, errors: errs }
           }
           errs.push(`gemini ${model}: empty text`)
         } else {
           const body = (await r.text().catch(() => '')).slice(0, 400)
           errs.push(`gemini ${model} HTTP ${r.status}: ${body}`)
-          console.error(`generateText: Gemini ${model} HTTP`, r.status, body)
-          // Try the next Gemini model when this model ID is missing or rate-limited.
+          console.error(`generateRawText: Gemini ${model} HTTP`, r.status, body)
           if (r.status === 404 || r.status === 400 || r.status === 429 || r.status === 503) continue
           break
         }
       } catch (e) {
         errs.push(`gemini ${model}: ${errText(e)}`)
-        console.error(`generateText: Gemini ${model} failed:`, errText(e))
+        console.error(`generateRawText: Gemini ${model} failed:`, errText(e))
         break
       }
     }
@@ -98,74 +98,82 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
     errs.push('gemini: API_KEY_GEMINI not set')
   }
 
-  // 2 & 3. Groq (rotasi 2 key)
-  const groqKeys = [env.RobotKonten_Groq_API_1, env.RobotKonten_Groq_API_2].filter(Boolean) as string[]
-  for (const key of groqKeys) {
-    for (const model of GROQ_MODELS) {
+  // 2 & 3. Groq (text-only fallback, skip if media present)
+  if (!hasMedia) {
+    const groqKeys = [env.RobotKonten_Groq_API_1, env.RobotKonten_Groq_API_2].filter(Boolean) as string[]
+    const textPrompt = parts.map((p) => (p && p.text) || '').join('\n')
+    for (const key of groqKeys) {
+      for (const model of GROQ_MODELS) {
+        try {
+          const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              messages: [{ role: 'user', content: textPrompt }],
+              temperature: 0.7,
+              max_tokens: 4096,
+              reasoning_effort: 'low',
+            }),
+            signal: AbortSignal.timeout(25000),
+          })
+          if (r.ok) {
+            const d: any = await r.json()
+            const t = d?.choices?.[0]?.message?.content
+            if (t && t.trim()) {
+              console.log(`generateRawText: provider=groq model=${model}`)
+              return { text: t, errors: errs }
+            }
+            errs.push(`groq ${model}: empty text`)
+          } else {
+            const body = (await r.text().catch(() => '')).slice(0, 400)
+            errs.push(`groq ${model} HTTP ${r.status}: ${body}`)
+            console.error(`generateRawText: Groq ${model} HTTP`, r.status, body)
+            if (r.status === 404 || /model_not_found|does not exist/i.test(body)) continue
+            break
+          }
+        } catch (e) {
+          errs.push(`groq ${model}: ${errText(e)}`)
+          console.error(`generateRawText: Groq ${model} failed:`, errText(e))
+          break
+        }
+      }
+    }
+
+    // 4. OpenRouter
+    if (env.RobotKonten_OR_API) {
       try {
-        const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
-          headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+          headers: { 'Authorization': `Bearer ${env.RobotKonten_OR_API}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model,
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.7,
-            max_tokens: 4096,
-            reasoning_effort: 'low',
+            model: 'openrouter/free',
+            messages: [{ role: 'user', content: textPrompt }],
           }),
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(30000),
         })
         if (r.ok) {
           const d: any = await r.json()
           const t = d?.choices?.[0]?.message?.content
-          if (t && t.trim()) {
-            console.log(`generateText: provider=groq model=${model}`)
-            return parseText(t)
-          }
-          errs.push(`groq ${model}: empty text`)
+          if (t && t.trim()) { console.log('generateRawText: provider=openrouter'); return { text: t, errors: errs } }
+          errs.push('openrouter: empty text')
         } else {
           const body = (await r.text().catch(() => '')).slice(0, 400)
-          errs.push(`groq ${model} HTTP ${r.status}: ${body}`)
-          console.error(`generateText: Groq ${model} HTTP`, r.status, body)
-          if (r.status === 404 || /model_not_found|does not exist/i.test(body)) continue
-          break
+          errs.push(`openrouter HTTP ${r.status}: ${body}`)
+          console.error('generateRawText: OpenRouter HTTP', r.status, body)
         }
-      } catch (e) {
-        errs.push(`groq ${model}: ${errText(e)}`)
-        console.error(`generateText: Groq ${model} failed:`, errText(e))
-        break
-      }
+      } catch (e) { errs.push('openrouter: ' + errText(e)); console.error('generateRawText: OpenRouter failed:', errText(e)) }
+    } else {
+      errs.push('openrouter: RobotKonten_OR_API not set')
     }
   }
 
-  // 4. OpenRouter
-  if (env.RobotKonten_OR_API) {
-    try {
-      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${env.RobotKonten_OR_API}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'openrouter/free',
-          messages: [{ role: 'user', content: prompt }],
-        }),
-        signal: AbortSignal.timeout(30000),
-      })
-      if (r.ok) {
-        const d: any = await r.json()
-        const t = d?.choices?.[0]?.message?.content
-        if (t && t.trim()) { console.log('generateText: provider=openrouter'); return parseText(t) }
-        errs.push('openrouter: empty text')
-      } else {
-        const body = (await r.text().catch(() => '')).slice(0, 400)
-        errs.push(`openrouter HTTP ${r.status}: ${body}`)
-        console.error('generateText: OpenRouter HTTP', r.status, body)
-      }
-    } catch (e) { errs.push('openrouter: ' + errText(e)); console.error('generateText: OpenRouter failed:', errText(e)) }
-  } else {
-    errs.push('openrouter: RobotKonten_OR_API not set')
-  }
+  return { text: '', errors: errs }
+}
 
-  // fallback
+export async function generateText(prompt: string, env: any): Promise<TextResult> {
+  const { text, errors } = await generateRawText([{ text: prompt }], env)
+  if (text) return parseText(text)
   return {
     caption: 'Caption otomatis tidak tersedia saat ini. Silakan coba lagi.',
     hashtags: '#RobotKonten',
@@ -173,7 +181,41 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
     image_prompt: '',
     promo_headline: '',
     tips: '',
-    errors: errs,
+    errors,
+  }
+}
+
+export async function generateAIContent(input: {
+  textPrompt: string
+  imageBase64?: string
+  imageMime?: string
+  audioBase64?: string
+  audioMime?: string
+}, env: any): Promise<TextResult> {
+  const parts: any[] = []
+  if (input.textPrompt) parts.push({ text: input.textPrompt })
+  if (input.imageBase64) {
+    parts.push({ inlineData: { mimeType: input.imageMime || 'image/jpeg', data: input.imageBase64 } })
+  }
+  if (input.audioBase64) {
+    parts.push({ inlineData: { mimeType: input.audioMime || 'audio/webm', data: input.audioBase64 } })
+  }
+  const { text, errors } = await generateRawText(parts, env)
+  if (text) {
+    const r = parseText(text)
+    r.errors = errors
+    return r
+  }
+  return {
+    caption: 'Caption otomatis tidak tersedia saat ini. Silakan coba lagi.',
+    hashtags: '#RobotKonten',
+    alt_text: 'Gambar konten sosial media.',
+    image_prompt: '',
+    promo_headline: '',
+    tips: '',
+    wa_broadcast: '',
+    reels_script: '',
+    errors,
   }
 }
 
@@ -198,7 +240,6 @@ function parseText(raw: string): TextResult {
   let obj: any = null
   if (m) {
     try { obj = JSON.parse(m[0]) } catch {
-      // Some models put raw line breaks inside JSON strings; escape control chars and retry.
       try {
         let safe = ''
         for (let i = 0; i < m[0].length; i++) {
@@ -219,9 +260,10 @@ function parseText(raw: string): TextResult {
       image_prompt: String(obj.image_prompt || '').trim(),
       promo_headline: String(obj.promo_headline || '').trim(),
       tips: String(obj.tips || '').trim(),
+      wa_broadcast: String(obj.wa_broadcast || obj.whatsapp || '').trim(),
+      reels_script: String(obj.reels_script || obj.tiktok_script || obj.script || '').trim(),
     }
   }
-  // Broken or truncated JSON: recover each field separately.
   const caption = extractStringField(cleaned, 'caption')
   if (caption) {
     return {
@@ -231,9 +273,10 @@ function parseText(raw: string): TextResult {
       image_prompt: extractStringField(cleaned, 'image_prompt'),
       promo_headline: extractStringField(cleaned, 'promo_headline'),
       tips: extractStringField(cleaned, 'tips'),
+      wa_broadcast: extractStringField(cleaned, 'wa_broadcast') || extractStringField(cleaned, 'whatsapp'),
+      reels_script: extractStringField(cleaned, 'reels_script') || extractStringField(cleaned, 'tiktok_script'),
     }
   }
-  // fallback: treat whole text as caption
   return {
     caption: raw.trim(),
     hashtags: '#RobotKonten',
@@ -241,58 +284,7 @@ function parseText(raw: string): TextResult {
     image_prompt: '',
     promo_headline: '',
     tips: '',
+    wa_broadcast: '',
+    reels_script: '',
   }
-}
-
-
-export async function generateImageNvidia(prompt: string, env: any, errs: string[] = [], ratio?: string): Promise<string> {
-  const key = env?.RobotKonten_Nvidia_API
-  if (!key) {
-    const msg = 'nvidia-sd3-medium: RobotKonten_Nvidia_API not set'
-    errs.push(msg)
-    console.error('generateImageNvidia:', msg)
-    return ''
-  }
-
-  const cleanB64 = (s: string): string => s.replace(/^data:[^,]+,/, '')
-
-  try {
-    const r = await fetch('https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-3-medium', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        prompt,
-        cfg_scale: 5,
-        aspect_ratio: ratio === '4:5' ? '4:5' : '1:1',
-        seed: 0,
-        steps: 30,
-      }),
-      signal: AbortSignal.timeout(90000),
-    })
-    if (!r.ok) {
-      const b = (await r.text().catch(() => '')).slice(0, 400)
-      throw new Error(`HTTP ${r.status}: ${b}`)
-    }
-    const d: any = await r.json()
-    let b64 = ''
-    const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.b64_json]
-    for (const c of candidates) {
-      if (typeof c === 'string' && c.length > 50) { b64 = c; break }
-    }
-    if (b64 && b64.length > 100) {
-      console.log('generateImageNvidia: provider=nvidia-sd3-medium')
-      return cleanB64(b64)
-    }
-    errs.push('nvidia-sd3-medium: empty image')
-  } catch (e) {
-    const msg = `nvidia-sd3-medium: ${errText(e)}`
-    errs.push(msg)
-    console.error('generateImageNvidia:', msg)
-  }
-
-  return ''
 }

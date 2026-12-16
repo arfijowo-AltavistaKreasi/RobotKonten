@@ -7,8 +7,6 @@ interface Env {
   RobotKonten_Groq_API_1?: string
   RobotKonten_Groq_API_2?: string
   RobotKonten_OR_API?: string
-  RobotKonten_Nvidia_API?: string
-  RobotKonten_Horde_AI?: string
   ADMIN_PASSWORD?: string
   VAPID_PUBLIC_KEY?: string
   VAPID_PRIVATE_KEY?: string

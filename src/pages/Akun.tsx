@@ -45,7 +45,7 @@ export default function Akun() {
 
   if (user) {
     return (
-      <div className="max-w-md mx-auto px-4 pt-6">
+      <div className="max-w-lg mx-auto px-4 pt-6">
         <h1 className="text-xl font-bold text-[#1E1B18] mb-2">Akun</h1>
         <div className="bg-white rounded-2xl p-4 border border-stone-200 space-y-1">
           <div className="text-sm"><span className="text-stone-500">Nama:</span> {user.nama}</div>
@@ -67,7 +67,7 @@ export default function Akun() {
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <h1 className="text-xl font-bold text-[#1E1B18] mb-4">{mode === 'login' ? 'Masuk' : 'Daftar Akun'}</h1>
       <form onSubmit={submit} className="space-y-3">
         {mode === 'register' && (

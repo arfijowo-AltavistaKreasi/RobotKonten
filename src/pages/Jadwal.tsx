@@ -18,6 +18,30 @@ function getUser() { try { return JSON.parse(localStorage.getItem('rk_user') || 
 function getBrand() { try { return JSON.parse(localStorage.getItem('rk_brand') || 'null') } catch { return null } }
 function stripB64(s: string) { return s.replace(/^data:[^,]+,/, '') }
 
+async function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const maxDim = 800
+        let w = img.width, h = img.height
+        if (w > maxDim || h > maxDim) { const s = maxDim / Math.max(w, h); w = Math.round(w * s); h = Math.round(h * s) }
+        const canvas = document.createElement('canvas')
+        canvas.width = w; canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { reject(new Error('no canvas')); return }
+        ctx.drawImage(img, 0, 0, w, h)
+        resolve(stripB64(canvas.toDataURL('image/jpeg', 0.8)))
+      }
+      img.onerror = () => reject(new Error('img load fail'))
+      img.src = reader.result as string
+    }
+    reader.onerror = () => reject(new Error('read fail'))
+    reader.readAsDataURL(file)
+  })
+}
+
 const PRIME_TIMES = ['11:30', '17:00', '19:30']
 
 function daysInMonth(y: number, m: number) { return new Date(y, m + 1, 0).getDate() }
@@ -42,6 +66,8 @@ export default function Jadwal() {
   const [progressText, setProgressText] = useState('')
   const [toast, setToast] = useState('')
   const [showUpgrade, setShowUpgrade] = useState(false)
+  const [heroImage, setHeroImage] = useState('')
+  const [heroPreview, setHeroPreview] = useState('')
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const days = useMemo<ContentDay[]>(() => {
@@ -81,7 +107,7 @@ export default function Jadwal() {
       const r = await fetch('/api/topics', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ brand }),
+        body: JSON.stringify({ brand, image: heroImage || undefined, imageMime: 'image/jpeg' }),
       })
       const d = await r.json()
       if (!r.ok) throw new Error(d.error || 'Gagal')
@@ -165,7 +191,7 @@ export default function Jadwal() {
         const r = await fetch('/api/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ topik: topic, ratio: '1:1', user_id: user?.id, brand }),
+          body: JSON.stringify({ topik: topic, ratio: '1:1', user_id: user?.id, brand, image: heroImage || undefined, imageMime: 'image/jpeg' }),
         })
         const data = await r.json()
         if (!r.ok) throw new Error(data.error || 'Gagal')
@@ -266,7 +292,7 @@ export default function Jadwal() {
   for (let i = 0; i * 5 + 1 <= dim; i++) batches.push(i)
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <h1 className="text-xl font-bold text-[#1E1B18] mb-1">Jadwal 30 Hari</h1>
       <p className="text-xs text-stone-500 mb-4">Kalender konten terjadwal Tgl 1–{dim}.</p>
 
@@ -299,6 +325,17 @@ export default function Jadwal() {
       {/* Input topics */}
       <div className="bg-white rounded-2xl border border-stone-200 p-3 mb-4 space-y-2">
         <div className="text-xs font-medium text-stone-700">Rencana Topik Tgl 1–{dim}</div>
+        <div>
+          <label className="text-[11px] font-medium text-stone-500">Foto Produk Unggulan (opsional)</label>
+          <input type="file" accept="image/*" className="w-full mt-1 text-xs"
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              if (!f) return
+              try { const b = await compressImage(f); setHeroImage(b); setHeroPreview(`data:image/jpeg;base64,${b}`) }
+              catch (err) { console.error(err) }
+            }} />
+          {heroPreview && <img src={heroPreview} alt="hero" className="w-16 h-16 object-cover mt-2 rounded-xl border" />}
+        </div>
         <button onClick={generateTopicsAI}
           className="w-full bg-gradient-to-r from-[#5A0016] to-[#9B1134] text-white text-xs font-semibold py-2 rounded-xl">
           ✨ Racikkan 30 Topik Otomatis

@@ -98,7 +98,7 @@ export default function Dashboard() {
 
   if (!authed) {
     return (
-      <div className="max-w-md mx-auto px-4 pt-6">
+      <div className="max-w-lg mx-auto px-4 pt-6">
         <h1 className="text-xl font-bold text-[#1E1B18] mb-4">Admin Login</h1>
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password Admin"
           className="w-full px-3 py-2 rounded-xl border border-stone-300 mb-3" />
@@ -108,7 +108,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <h1 className="text-xl font-bold text-[#1E1B18] mb-3">Dashboard Admin</h1>
       <div className="flex gap-2 mb-4 flex-wrap">
         {(['stats', 'orders', 'users', 'vapid'] as const).map((t) => (

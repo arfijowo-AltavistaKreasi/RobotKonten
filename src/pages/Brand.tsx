@@ -66,7 +66,7 @@ export default function Brand() {
   }
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <h1 className="text-xl font-bold text-[#1E1B18] mb-1">Brand DNA / Identitas Konten</h1>
       <p className="text-xs text-stone-500 mb-4">Isi sekali di awal. Bisa diubah kapan saja.</p>
 

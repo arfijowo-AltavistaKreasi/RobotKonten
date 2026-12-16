@@ -5,6 +5,7 @@ import { isFreeUnlimited } from '../../shared/quota'
 type Ratio = '1:1' | '4:5'
 type BannerStyle = 'maroon' | 'white' | 'none'
 type OverlayPos = 'top' | 'middle' | 'bottom'
+type ResultTab = 'instagram' | 'whatsapp' | 'reels'
 
 interface GenResult {
   tier: string
@@ -14,9 +15,10 @@ interface GenResult {
   caption: string
   hashtags: string
   alt_text: string
+  wa_broadcast: string
+  reels_script: string
   promo_headline?: string
-  image_base64: string
-  mime_type: string
+  tips?: string
 }
 
 function getUser() {
@@ -27,10 +29,6 @@ function getBrand() {
 }
 
 function stripB64(s: string) { return s.replace(/^data:[^,]+,/, '') }
-
-function b64ToDataUrl(b64: string): string {
-  return `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
-}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -50,12 +48,49 @@ function loadImage(src: string): Promise<HTMLImageElement> {
           img2.src = url
           return
         } catch {
-          // fall through to reject
+          // fall through
         }
       }
       reject(new Error('Gambar gagal dimuat'))
     }
     img.src = src
+  })
+}
+
+async function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const maxDim = 800
+        let w = img.width
+        let h = img.height
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h)
+          w = Math.round(w * scale)
+          h = Math.round(h * scale)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) { reject(new Error('Canvas tidak tersedia')); return }
+        ctx.drawImage(img, 0, 0, w, h)
+        let quality = 0.8
+        let dataUrl = canvas.toDataURL('image/jpeg', quality)
+        // reduce quality until under ~200KB base64
+        while (stripB64(dataUrl).length > 200000 && quality > 0.4) {
+          quality -= 0.1
+          dataUrl = canvas.toDataURL('image/jpeg', quality)
+        }
+        resolve(stripB64(dataUrl))
+      }
+      img.onerror = () => reject(new Error('Gagal memuat gambar'))
+      img.src = reader.result as string
+    }
+    reader.onerror = () => reject(new Error('Gagal membaca file'))
+    reader.readAsDataURL(file)
   })
 }
 
@@ -167,84 +202,20 @@ function drawWatermark(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement)
   ctx.restore()
 }
 
-async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (m: string) => void): Promise<string> {
-  const key = apiKey || '0000000000'
-  onProgress?.('Mengirim ke jaringan komunitas...')
-  const startRes = await fetch('https://aihorde.net/api/v2/generate/async', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'apikey': key,
-      'Client-Agent': 'robotkonten-pwa:1.0:web',
-    },
-    body: JSON.stringify({
-      prompt,
-      params: { width: 512, height: 512, steps: 8, n: 1 },
-      r2: true,
-    }),
-  })
-  if (!startRes.ok) {
-    const body = await startRes.text().catch(() => '')
-    throw new Error(`AI Horde gagal: ${startRes.status} ${body.slice(0, 200)}`)
-  }
-  const startData: any = await startRes.json()
-  const id = startData?.id
-  if (!id) throw new Error('AI Horde: tidak ada id')
-
-  const deadline = Date.now() + 90000
-  let done = false
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2500))
-    const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`)
-    if (!checkRes.ok) throw new Error(`AI Horde check gagal: ${checkRes.status}`)
-    const checkData: any = await checkRes.json()
-    if (checkData?.faulted) throw new Error('AI Horde: generasi gagal')
-    if (typeof checkData?.wait_time !== 'undefined') {
-      onProgress?.(`Menunggu antrean jaringan komunitas... estimasi ${checkData.wait_time}s`)
-    } else {
-      onProgress?.('Menunggu antrean jaringan komunitas...')
-    }
-    if (checkData?.done === true) { done = true; break }
-  }
-  if (!done) throw new Error('AI Horde timeout')
-
-  const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${id}`)
-  if (!statusRes.ok) throw new Error(`AI Horde status gagal: ${statusRes.status}`)
-  const statusData: any = await statusRes.json()
-  const img = statusData?.generations?.[0]?.img
-  if (!img) throw new Error('AI Horde: tidak ada gambar')
-  if (typeof img === 'string' && /^https?:\/\//.test(img)) {
-    return img
-  }
-  if (typeof img === 'string') {
-    const m = img.match(/^data:[^;]+;base64,(.+)$/)
-    if (m) return `data:image/png;base64,${m[1]}`
-    return `data:image/png;base64,${img}`
-  }
-  throw new Error('AI Horde: format gambar tidak didukung')
-}
-
-async function generateClientImage(prompt: string, apiKey: string, onProgress?: (m: string) => void): Promise<{ src: string; provider: string }> {
-  const key = apiKey || '0000000000'
-  const src = await generateHordeImage(prompt, key, onProgress)
-  if (!src) throw new Error('AI Horde tidak mengembalikan gambar')
-  return { src, provider: 'ai-horde' }
-}
-
-
 export default function Buat() {
   const [topik, setTopik] = useState('')
   const [ratio, setRatio] = useState<Ratio>('1:1')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<GenResult | null>(null)
-  const [finalMediaId, setFinalMediaId] = useState<number | null>(null)
   const [finalB64, setFinalB64] = useState<string>('')
   const [rawSrc, setRawSrc] = useState<string>('')
   const [progress, setProgress] = useState<string>('')
-  const [imagePrompt, setImagePrompt] = useState<string>('')
-  const [hordeApiKey, setHordeApiKey] = useState<string>('')
-  const [imageFailed, setImageFailed] = useState<boolean>(false)
+  const [productImage, setProductImage] = useState<string>('')
+  const [productPreview, setProductPreview] = useState<string>('')
+  const [audioB64, setAudioB64] = useState<string>('')
+  const [recording, setRecording] = useState(false)
+  const [activeTab, setActiveTab] = useState<ResultTab>('instagram')
   const [headline, setHeadline] = useState('')
   const [bannerStyle, setBannerStyle] = useState<BannerStyle>('maroon')
   const [overlayPos, setOverlayPos] = useState<OverlayPos>('top')
@@ -252,6 +223,8 @@ export default function Buat() {
   const [toast, setToast] = useState('')
   const [showUpgrade, setShowUpgrade] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
 
   const user = getUser()
 
@@ -329,12 +302,53 @@ export default function Buat() {
     }
   }, [rawSrc, headline, bannerStyle, overlayPos, result])
 
+  const onProductImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    try {
+      const b64 = await compressImage(f)
+      setProductImage(b64)
+      setProductPreview(`data:image/jpeg;base64,${b64}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memproses foto')
+    }
+  }
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mr = new MediaRecorder(stream)
+      audioChunksRef.current = []
+      mr.ondataavailable = (ev) => { if (ev.data.size > 0) audioChunksRef.current.push(ev.data) }
+      mr.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, { type: mr.mimeType || 'audio/webm' })
+        const reader = new FileReader()
+        reader.onloadend = () => {
+          const res = reader.result as string
+          setAudioB64(stripB64(res))
+        }
+        reader.readAsDataURL(blob)
+        stream.getTracks().forEach((t) => t.stop())
+      }
+      mediaRecorderRef.current = mr
+      mr.start()
+      setRecording(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal merekam audio')
+    }
+  }
+
+  const stopRecording = () => {
+    const mr = mediaRecorderRef.current
+    if (mr && mr.state !== 'inactive') mr.stop()
+    setRecording(false)
+  }
+
   const generate = async () => {
-    if (!topik.trim()) { setError('Topik wajib diisi'); return }
+    if (!topik.trim() && !productImage && !audioB64) { setError('Topik/foto/suara wajib diisi'); return }
     setError('')
     setLoading(true)
     setResult(null)
-    setFinalMediaId(null)
     setFinalB64('')
     setRawSrc('')
     setProgress('')
@@ -343,88 +357,63 @@ export default function Buat() {
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topik, ratio, user_id: user?.id, brand }),
+        body: JSON.stringify({
+          topik: topik.trim(),
+          ratio,
+          user_id: user?.id,
+          brand,
+          image: productImage || undefined,
+          imageMime: 'image/jpeg',
+          audio: audioB64 || undefined,
+          audioMime: 'audio/webm',
+        }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Gagal generate')
 
-      let imageSrc = ''
-      let provider = data.provider || 'nvidia-nim'
+      const resultData: GenResult = {
+        tier: data.tier,
+        used: data.used,
+        limit: data.limit,
+        remaining: data.remaining,
+        caption: data.caption || '',
+        hashtags: data.hashtags || '',
+        alt_text: data.alt_text || '',
+        wa_broadcast: data.wa_broadcast || '',
+        reels_script: data.reels_script || '',
+        promo_headline: data.promo_headline,
+        tips: data.tips,
+      }
+      setResult(resultData)
 
-      const clientPrompt = data.imagePrompt || `Photorealistic commercial food photography of: ${topik}`
-      setImagePrompt(clientPrompt)
-      setHordeApiKey(data.hordeApiKey || '')
-      setImageFailed(false)
-
-      const needClientImage = data.fallbackToClientHorde || !data.image_base64
-      if (needClientImage) {
-        setProgress('Server utama tidak mengembalikan foto, memproses di browser...')
-        try {
-          const r = await generateClientImage(clientPrompt, data.hordeApiKey || '', (m) => setProgress(m))
-          imageSrc = r.src
-          provider = r.provider
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : 'Semua penyedia foto AI gagal'
-          // Keep caption available; store result without image.
-          const resultData = { ...data, image_base64: '', provider: 'none', imagePrompt: clientPrompt }
-          setResult(resultData as any)
-          setImageFailed(true)
-          setProgress('')
-          setError(`Foto AI gagal dibuat: ${msg}. Caption tetap tersedia. Coba lagi.`)
-          setLoading(false)
-          return
+      // use product image as the photo for compose; fallback to none
+      let mediaId: number | null = null
+      const src = productPreview || ''
+      if (src) {
+        setRawSrc(src)
+        const hl = (data.promo_headline || autoHeadline(topik || 'Promo')).slice(0, 48)
+        setHeadline(hl)
+        setBannerStyle('maroon')
+        setOverlayPos('top')
+        const finalRendered = await compose(src, data.tier, brand, hl, 'maroon', 'top')
+        if (finalRendered) {
+          const up = await fetch('/api/media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id: user?.id, mime_type: 'image/jpeg', data_base64: finalRendered }),
+          })
+          const upd = await up.json()
+          if (up.ok) { mediaId = upd.media_id }
         }
-      } else {
-        imageSrc = data.image_base64 ? b64ToDataUrl(data.image_base64) : ''
       }
 
-      if (!imageSrc) {
-        const resultData = { ...data, image_base64: '', provider: 'none', imagePrompt: clientPrompt }
-        setResult(resultData as any)
-        setImageFailed(true)
-        setProgress('')
-        setError('Foto AI gagal dibuat: tidak ada gambar. Caption tetap tersedia. Coba lagi.')
-        setLoading(false)
-        return
-      }
-
-      const resultData = { ...data, image_base64: imageSrc.startsWith('data:') ? imageSrc.replace(/^data:[^,]+,/, '') : '', provider }
-      setResult(resultData as any)
-      setRawSrc(imageSrc)
-
-      const hl = (data.promo_headline || autoHeadline(topik)).slice(0, 48)
-      setHeadline(hl)
-      setBannerStyle('maroon')
-      setOverlayPos('top')
-
-      let final = await compose(imageSrc, data.tier, brand, hl, 'maroon', 'top')
-      if (!final) {
-        setError('Gagal render gambar. Coba lagi.')
-        setImageFailed(true)
-        setProgress('')
-        setLoading(false)
-        return
-      }
-
-      // upload final
-      const up = await fetch('/api/media', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: user?.id, mime_type: 'image/jpeg', data_base64: final }),
-      })
-      const upd = await up.json()
-      if (!up.ok) throw new Error(upd.error || 'Upload gagal')
-      const mid = upd.media_id
-      setFinalMediaId(mid)
-
-      // save content
       await fetch('/api/content', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: user?.id,
-          topik,
-          image_media_id: mid,
+          topik: topik || 'Foto produk',
+          image_media_id: mediaId,
           caption: data.caption,
           hashtags: data.hashtags,
           alt_text: data.alt_text,
@@ -444,55 +433,9 @@ export default function Buat() {
     }
   }
 
-  const retryGenerateImage = async () => {
-    if (!imagePrompt) { generate(); return }
-    setError('')
-    setImageFailed(false)
-    setLoading(true)
-    setProgress('')
-    try {
-      const brand = getBrand()
-      const tier = result?.tier || 'FREE'
-      const hl = (headline || (result?.promo_headline || autoHeadline(topik))).slice(0, 48)
-      if (!headline) setHeadline(hl)
-      setProgress('Memproses ulang foto AI...')
-      const r = await generateClientImage(imagePrompt, hordeApiKey, (m) => setProgress(m))
-      const src = r.src
-      setRawSrc(src)
-      let final = await compose(src, tier, brand, hl, bannerStyle, overlayPos)
-      if (!final) throw new Error('Gagal render gambar')
-
-      const up = await fetch('/api/media', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: user?.id, mime_type: 'image/jpeg', data_base64: final }),
-      })
-      const upd = await up.json()
-      if (!up.ok) throw new Error(upd.error || 'Upload gagal')
-      const mid = upd.media_id
-      setFinalMediaId(mid)
-
-      await fetch('/api/content', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          user_id: user?.id,
-          topik,
-          image_media_id: mid,
-          caption: result?.caption,
-          hashtags: result?.hashtags,
-          alt_text: result?.alt_text,
-          status: 'draft',
-        }),
-      })
-      setProgress('')
-    } catch (e) {
-      setProgress('')
-      setImageFailed(true)
-      setError(e instanceof Error ? e.message : 'Gagal')
-    } finally {
-      setLoading(false)
-    }
+  const copyText = async (t: string) => {
+    await navigator.clipboard.writeText(t)
+    showToast('Tersalin!')
   }
 
   const downloadFoto = () => {
@@ -509,12 +452,6 @@ export default function Buat() {
     showToast('Caption tersalin!')
   }
 
-  const copyAlt = async () => {
-    if (!result) return
-    await navigator.clipboard.writeText(result.alt_text)
-    showToast('ALT Text tersalin!')
-  }
-
   const postingSekarang = async () => {
     if (!result) return
     const text = `${result.caption}\n\n${result.hashtags}`
@@ -529,9 +466,7 @@ export default function Buat() {
           return
         }
       }
-      if (navigator.share) {
-        await navigator.share({ text })
-      }
+      if (navigator.share) await navigator.share({ text })
     } catch {}
   }
 
@@ -540,9 +475,9 @@ export default function Buat() {
   const quotaExhausted = quota && !quotaUnlimited && quota.remaining <= 0
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-6">
+    <div className="max-w-lg mx-auto px-4 pt-6">
       <h1 className="text-xl font-bold text-[#1E1B18] mb-1">Buat Konten</h1>
-      <p className="text-xs text-stone-500 mb-4">Racik foto + caption + ALT text dalam 30 detik.</p>
+      <p className="text-sm text-stone-500 mb-4">Racik foto + caption + ALT text dalam 30 detik.</p>
 
       {quota && (
         <div className="mb-3 text-xs bg-white rounded-2xl border border-stone-200 p-3 flex justify-between">
@@ -570,7 +505,7 @@ export default function Buat() {
       ) : (
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-medium text-stone-700">Topik / Ide Konten Hari Ini</label>
+            <label className="text-xs font-medium text-stone-700">Topik / Ide Konten</label>
             <input value={topik} onChange={(e) => setTopik(e.target.value)}
               placeholder="Promo Kopi Susu Gula Aren beli 2 gratis 1"
               className="w-full mt-1 px-3 py-2 rounded-xl border border-stone-300 focus:outline-none focus:border-[#800020]" />
@@ -583,6 +518,25 @@ export default function Buat() {
               <option value="4:5">4:5 Portrait IG</option>
             </select>
           </div>
+
+          <div>
+            <label className="text-xs font-medium text-stone-700">Foto Produk (opsional)</label>
+            <input type="file" accept="image/*" onChange={onProductImage} className="w-full mt-1 text-sm" />
+            {productPreview && (
+              <img src={productPreview} alt="produk" className="w-24 h-24 object-cover mt-2 rounded-xl border" />
+            )}
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              onClick={recording ? stopRecording : startRecording}
+              className={`flex-1 border text-xs font-semibold py-2 rounded-xl ${recording ? 'bg-red-50 border-red-300 text-red-600' : 'border-stone-300 text-stone-700'}`}
+            >
+              {recording ? '⏹ Stop Rekam' : '🎤 Rekam Ide Suara'}
+            </button>
+            {audioB64 && <span className="text-xs text-green-600 self-center">Audio siap</span>}
+          </div>
+
           <button onClick={generate} disabled={loading}
             className="w-full bg-[#800020] text-white font-semibold py-3 rounded-2xl hover:bg-[#5A0016] transition disabled:opacity-60">
             {loading ? 'Meracik...' : 'Racik Konten Sekarang ✨'}
@@ -592,23 +546,14 @@ export default function Buat() {
 
       {progress && <div className="mt-3 text-xs text-center text-stone-600">{progress}</div>}
       {error && <div className="mt-3 text-xs text-center text-red-600">{error}</div>}
-      {imageFailed && (
-        <div className="mt-2 text-center">
-          <button onClick={retryGenerateImage} disabled={loading}
-            className="bg-[#800020] text-white text-xs font-semibold px-4 py-2 rounded-xl hover:bg-[#5A0016] transition disabled:opacity-60">
-            Coba Lagi
-          </button>
-        </div>
-      )}
 
       {result && (
         <div className="mt-6 space-y-3">
           {finalB64 ? (
             <img src={`data:image/jpeg;base64,${finalB64}`} alt={result.alt_text}
               className="w-full rounded-2xl border border-stone-200" />
-          ) : finalMediaId ? (
-            <img src={`/api/media/${finalMediaId}`} alt={result.alt_text}
-              className="w-full rounded-2xl border border-stone-200" />
+          ) : rawSrc ? (
+            <img src={rawSrc} alt={result.alt_text} className="w-full rounded-2xl border border-stone-200" />
           ) : null}
 
           {rawSrc && (
@@ -637,27 +582,52 @@ export default function Buat() {
                   </select>
                 </div>
               </div>
-              <p className="text-[11px] text-stone-400">Teks ditulis rapi di gambar. Preview berubah langsung. Kosongkan teks untuk foto bersih.</p>
             </div>
           )}
 
-          <div className="bg-white rounded-2xl p-4 border border-stone-200 space-y-2">
-            <div className="text-xs font-medium text-stone-500">Caption</div>
-            <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.caption}</p>
-            <div className="text-xs font-medium text-stone-500 mt-2">Hashtag</div>
-            <p className="text-xs text-[#800020]">{result.hashtags}</p>
-            <div className="text-xs font-medium text-stone-500 mt-2">ALT Text</div>
-            <p className="text-xs text-stone-600">{result.alt_text}</p>
+          {/* Multi-platform tabs */}
+          <div className="bg-white rounded-2xl border border-stone-200 p-3">
+            <div className="flex gap-2 mb-3">
+              {(['instagram', 'whatsapp', 'reels'] as ResultTab[]).map((t) => (
+                <button key={t} onClick={() => setActiveTab(t)}
+                  className={`text-xs px-3 py-1.5 rounded-xl border ${activeTab === t ? 'bg-[#800020] text-white border-[#800020]' : 'border-stone-300 text-stone-700'}`}>
+                  {t === 'instagram' ? 'Instagram' : t === 'whatsapp' ? 'WhatsApp' : 'TikTok/Reels'}
+                </button>
+              ))}
+            </div>
+            {activeTab === 'instagram' && (
+              <div className="space-y-2">
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.caption}</p>
+                <p className="text-xs text-[#800020]">{result.hashtags}</p>
+                <button onClick={() => copyText(`${result.caption}\n\n${result.hashtags}`)}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Caption IG</button>
+              </div>
+            )}
+            {activeTab === 'whatsapp' && (
+              <div className="space-y-2">
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.wa_broadcast}</p>
+                <button onClick={() => copyText(result.wa_broadcast)}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Pesan WA</button>
+              </div>
+            )}
+            {activeTab === 'reels' && (
+              <div className="space-y-2">
+                <p className="text-sm text-[#1E1B18] whitespace-pre-wrap">{result.reels_script}</p>
+                <button onClick={() => copyText(result.reels_script)}
+                  className="w-full border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Script Reels</button>
+              </div>
+            )}
+            {result.alt_text && (
+              <div className="mt-3 text-xs text-stone-500">
+                <span className="font-medium">ALT:</span> {result.alt_text}
+              </div>
+            )}
           </div>
 
-          <button onClick={postingSekarang}
-            className="w-full bg-[#800020] text-white font-semibold py-3 rounded-2xl hover:bg-[#5A0016] transition">
-            Posting Sekarang 📤
-          </button>
           <div className="grid grid-cols-3 gap-2">
             <button onClick={downloadFoto} className="border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Download Foto</button>
             <button onClick={copyCaption} className="border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin Caption</button>
-            <button onClick={copyAlt} className="border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Salin ALT Text</button>
+            <button onClick={postingSekarang} className="border border-stone-300 text-stone-700 text-xs font-medium py-2 rounded-xl">Posting</button>
           </div>
         </div>
       )}
