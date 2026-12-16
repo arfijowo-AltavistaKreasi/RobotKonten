@@ -11,6 +11,7 @@ interface Env {
   RobotKonten_OR_API?: string
   RobotKonten_Nvidia_API?: string
   RobotKonten_Horde_AI?: string
+  AI_HORDE_ENABLED?: string
   POLLINATIONS_API_KEY?: string
   ADMIN_PASSWORD?: string
   VAPID_PUBLIC_KEY?: string

@@ -394,17 +394,21 @@ export async function generateImage(prompt: string, env: any, errs: string[] = [
     console.error('generateImage: Workers AI flux-1-schnell failed:', errText(e))
   }
 
-  // Layer 2: AI Horde (RobotKonten_Horde_AI).
-  try {
-    const b64 = await withTimeout(hordeImage(prompt, env), 32000, 'AI Horde')
-    if (b64 && typeof b64 === 'string' && b64.length > 100) {
-      console.log('generateImage: provider=ai-horde')
-      return { image: b64, provider: 'ai-horde' }
+  // Layer 2: AI Horde (RobotKonten_Horde_AI), opt-in via env.AI_HORDE_ENABLED.
+  if (env.AI_HORDE_ENABLED && String(env.AI_HORDE_ENABLED).toLowerCase() !== 'false' && String(env.AI_HORDE_ENABLED) !== '0') {
+    try {
+      const b64 = await withTimeout(hordeImage(prompt, env), 32000, 'AI Horde')
+      if (b64 && typeof b64 === 'string' && b64.length > 100) {
+        console.log('generateImage: provider=ai-horde')
+        return { image: b64, provider: 'ai-horde' }
+      }
+      errs.push('ai-horde: no image data')
+    } catch (e) {
+      errs.push(errText(e))
+      console.error('generateImage: AI Horde failed:', errText(e))
     }
-    errs.push('ai-horde: no image data')
-  } catch (e) {
-    errs.push(errText(e))
-    console.error('generateImage: AI Horde failed:', errText(e))
+  } else {
+    errs.push('ai-horde: skipped (AI_HORDE_ENABLED not set)')
   }
 
   // Layer 3: Pollinations.ai fallback.
