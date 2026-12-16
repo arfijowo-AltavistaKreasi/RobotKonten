@@ -89,7 +89,12 @@ async function hordeImage(prompt: string, env: any): Promise<string> {
   })
   if (!startRes.ok) {
     const body = (await startRes.text().catch(() => '')).slice(0, 300)
-    throw new Error(`horde start HTTP ${startRes.status}: ${body}`)
+    const ipBlocked = startRes.status === 403 && /timeoutip|ip.*timeout|abuse/i.test(body)
+    const msg = ipBlocked
+      ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${body}`
+      : `horde start HTTP ${startRes.status}: ${body}`
+    console.error('generateImage: AI Horde failed fast:', msg)
+    throw new Error(msg)
   }
   const startData: any = await startRes.json()
   const id = startData?.id
@@ -102,7 +107,13 @@ async function hordeImage(prompt: string, env: any): Promise<string> {
     const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`, {
       signal: AbortSignal.timeout(10000),
     })
-    if (!checkRes.ok) throw new Error(`horde check HTTP ${checkRes.status}`)
+    if (!checkRes.ok) {
+      const b = (await checkRes.text().catch(() => '')).slice(0, 300)
+      const ipBlocked = checkRes.status === 403 && /timeoutip|abuse/i.test(b)
+      const msg = ipBlocked ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${b}` : `horde check HTTP ${checkRes.status}: ${b}`
+      console.error('generateImage: AI Horde failed fast:', msg)
+      throw new Error(msg)
+    }
     const checkData: any = await checkRes.json()
     if (checkData?.faulted) throw new Error('horde: generation faulted')
     if (checkData?.done === true) { done = true; break }
@@ -112,7 +123,13 @@ async function hordeImage(prompt: string, env: any): Promise<string> {
   const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${id}`, {
     signal: AbortSignal.timeout(15000),
   })
-  if (!statusRes.ok) throw new Error(`horde status HTTP ${statusRes.status}`)
+  if (!statusRes.ok) {
+    const b = (await statusRes.text().catch(() => '')).slice(0, 300)
+    const ipBlocked = statusRes.status === 403 && /timeoutip|abuse/i.test(b)
+    const msg = ipBlocked ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${b}` : `horde status HTTP ${statusRes.status}: ${b}`
+    console.error('generateImage: AI Horde failed fast:', msg)
+    throw new Error(msg)
+  }
   const statusData: any = await statusRes.json()
   const img = statusData?.generations?.[0]?.img
   if (!img) throw new Error('horde: no image in status')
@@ -386,7 +403,7 @@ export async function generateImage(prompt: string, env: any, errs: string[] = [
     }
     errs.push('ai-horde: no image data')
   } catch (e) {
-    errs.push(`ai-horde: ${errText(e)}`)
+    errs.push(errText(e))
     console.error('generateImage: AI Horde failed:', errText(e))
   }
 
