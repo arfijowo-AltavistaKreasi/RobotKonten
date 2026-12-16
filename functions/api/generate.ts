@@ -1,5 +1,5 @@
 import { ensureSchema, json } from '../_lib/db'
-import { generateText, generateImageCloudflare } from '../_lib/ai'
+import { generateText, generateImageNvidia } from '../_lib/ai'
 import { FREE_DAILY_LIMIT, FREE_UNLIMITED_UNTIL, isFreeUnlimited } from '../../shared/quota'
 
 function today(): string { return new Date().toISOString().slice(0, 10) }
@@ -105,10 +105,10 @@ Hasilkan JSON valid tanpa markdown dengan field:
   }
 
   const imageErrors: string[] = []
-  const cfB64 = await generateImageCloudflare(fullImagePrompt, env, imageErrors)
+  const nvidiaB64 = await generateImageNvidia(fullImagePrompt, env, imageErrors)
 
-  if (cfB64 && cfB64.length > 100) {
-    const imageMime = cfB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
+  if (nvidiaB64 && nvidiaB64.length > 100) {
+    const imageMime = nvidiaB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
     const promoHeadline = (textRes.promo_headline || autoHeadline(topik)).slice(0, 48)
 
     // increment quota
@@ -128,9 +128,9 @@ Hasilkan JSON valid tanpa markdown dengan field:
       hashtags: textRes.hashtags,
       alt_text: textRes.alt_text,
       promo_headline: promoHeadline,
-      image_base64: cfB64,
+      image_base64: nvidiaB64,
       mime_type: imageMime,
-      provider: 'cloudflare-flux-schnell',
+      provider: 'nvidia-nim',
       ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
     })
   }

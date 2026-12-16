@@ -427,7 +427,7 @@ export default function Buat() {
       if (!res.ok) throw new Error(data.error || 'Gagal generate')
 
       let imageSrc = ''
-      let provider = data.provider || 'cloudflare-flux-schnell'
+      let provider = data.provider || 'nvidia-nim'
 
       if (data.fallbackToClientHorde) {
         // Client-side AI Horde

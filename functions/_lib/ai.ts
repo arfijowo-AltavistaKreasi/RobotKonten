@@ -60,14 +60,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   })
 }
 
-// Model IDs verified active as of December 2026. Old IDs (gemini-2.5-flash,
-// llama-3.3-70b-versatile, @cf/meta/llama-3.1-8b-instruct) are retired.
-const GEMINI_TEXT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
+// Model IDs. Prioritize gemini-2.5-flash (with gemini-2.0-flash fallback) to avoid 429 limits.
+const GEMINI_TEXT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
-// Image generation: Cloudflare Workers AI flux-1-schnell (steps: 4) runs here.
-// On failure, generate.ts hands off to client-side AI Horde, then Pollinations.
-const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
+// Image generation: NVIDIA NIM (RobotKonten_Nvidia_API) is primary; client-side AI Horde then Smart Canvas poster fallback.
 
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
   const errs: string[] = []
@@ -277,57 +274,85 @@ function parseText(raw: string): TextResult {
 }
 
 
-export async function generateImageCloudflare(prompt: string, env: any, errs: string[] = []): Promise<string> {
-  if (!env || !env.AI || typeof env.AI.run !== 'function') {
-    const msg = 'workers-ai-image flux-1-schnell: env.AI binding is undefined or not callable'
+export async function generateImageNvidia(prompt: string, env: any, errs: string[] = []): Promise<string> {
+  const key = env?.RobotKonten_Nvidia_API
+  if (!key) {
+    const msg = 'nvidia-nim: RobotKonten_Nvidia_API not set'
     errs.push(msg)
-    console.error('generateImageCloudflare:', msg)
+    console.error('generateImageNvidia:', msg)
     return ''
   }
-  try {
-    const res: any = await withTimeout(
-      Promise.resolve(env.AI.run(WORKERS_IMAGE_MODEL, { prompt, steps: 4 })),
-      45000,
-      'Workers AI flux-1-schnell',
-    )
-    let b64 = ''
-    try {
-      if (typeof res === 'string') {
-        const m = res.match(/^data:[^;]+;base64,(.+)$/)
-        b64 = m ? m[1] : res
-      } else if (res instanceof ArrayBuffer) {
-        b64 = b64encodeBytes(new Uint8Array(res))
-      } else if (res instanceof Uint8Array) {
-        b64 = b64encodeBytes(res)
-      } else if (res && typeof res === 'object') {
-        if (res.image != null) b64 = await readStreamToB64(res.image)
-        else if (res.result?.image != null) b64 = await readStreamToB64(res.result.image)
-        else if (res.response?.image != null) b64 = await readStreamToB64(res.response.image)
-        else if (res.b64_json) b64 = String(res.b64_json)
-        else if (res.base64) b64 = String(res.base64)
-        else if (res.data != null) b64 = await readStreamToB64(res.data)
-        else b64 = await readStreamToB64(res)
-      } else {
-        b64 = await readStreamToB64(res)
-      }
-    } catch (normErr) {
-      const msg = `workers-ai-image flux-1-schnell: failed to normalize output: ${errText(normErr)}`
-      errs.push(msg)
-      console.error('generateImageCloudflare:', msg, JSON.stringify(res)?.slice(0, 500))
-      return ''
+
+  const extractB64 = (d: any): string => {
+    if (!d || typeof d !== 'object') return ''
+    const candidates = [
+      d?.artifacts?.[0]?.base64,
+      d?.data?.artifacts?.[0]?.base64,
+      d?.image,
+      d?.data?.image,
+      d?.base64,
+      d?.b64_json,
+    ]
+    for (const c of candidates) {
+      if (typeof c === 'string' && c.length > 50) return c
     }
-    if (b64 && typeof b64 === 'string' && b64.length > 100) {
-      b64 = b64.replace(/^data:[^,]+,/, '')
-      console.log('generateImageCloudflare: provider=cloudflare-flux-schnell')
+    return ''
+  }
+
+  const callEndpoint = async (url: string, body: any): Promise<string> => {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(90000),
+    })
+    if (!r.ok) {
+      const b = (await r.text().catch(() => '')).slice(0, 400)
+      throw new Error(`HTTP ${r.status}: ${b}`)
+    }
+    const d: any = await r.json()
+    const b64 = extractB64(d)
+    if (!b64) throw new Error(`no image data (response: ${JSON.stringify(d)?.slice(0, 300)})`)
+    return b64.replace(/^data:[^,]+,/, '')
+  }
+
+  // Priority 1: FLUX.1 schnell
+  try {
+    const b64 = await callEndpoint(
+      'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell',
+      { prompt, width: 1024, height: 1024, steps: 4, seed: 0 },
+    )
+    if (b64 && b64.length > 100) {
+      console.log('generateImageNvidia: provider=nvidia-nim flux.1-schnell')
       return b64
     }
-    const msg = `workers-ai-image flux-1-schnell: no image data (response: ${JSON.stringify(res)?.slice(0, 300)})`
-    errs.push(msg)
-    console.error('generateImageCloudflare: Workers AI flux-1-schnell returned no image', JSON.stringify(res)?.slice(0, 500))
+    errs.push('nvidia-nim flux.1-schnell: empty image')
   } catch (e) {
-    const msg = `workers-ai-image flux-1-schnell: ${errText(e)}`
+    const msg = `nvidia-nim flux.1-schnell: ${errText(e)}`
     errs.push(msg)
-    console.error('generateImageCloudflare: Workers AI flux-1-schnell failed:', errText(e))
+    console.error('generateImageNvidia:', msg)
   }
+
+  // Fallback: Stable Diffusion XL
+  try {
+    const b64 = await callEndpoint(
+      'https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-xl',
+      { text_prompts: [{ text: prompt, weight: 1 }], cfg_scale: 5, sampler: 'K_EULER_ANCESTRAL', steps: 25, seed: 0 },
+    )
+    if (b64 && b64.length > 100) {
+      console.log('generateImageNvidia: provider=nvidia-nim stable-diffusion-xl')
+      return b64
+    }
+    errs.push('nvidia-nim stable-diffusion-xl: empty image')
+  } catch (e) {
+    const msg = `nvidia-nim stable-diffusion-xl: ${errText(e)}`
+    errs.push(msg)
+    console.error('generateImageNvidia:', msg)
+  }
+
   return ''
 }
