@@ -179,7 +179,7 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     },
     body: JSON.stringify({
       prompt,
-      params: { width: 512, height: 512, steps: 14, n: 1 },
+      params: { width: 512, height: 512, steps: 8, n: 1 },
       r2: true,
     }),
   })
@@ -191,7 +191,7 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
   const id = startData?.id
   if (!id) throw new Error('AI Horde: tidak ada id')
 
-  const deadline = Date.now() + 60000
+  const deadline = Date.now() + 90000
   let done = false
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2500))
@@ -226,28 +226,6 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
 
 async function generateClientImage(prompt: string, apiKey: string, onProgress?: (m: string) => void): Promise<{ src: string; provider: string }> {
   const key = apiKey || '0000000000'
-  // 1. Puter.js (primary client-side photorealistic generator)
-  onProgress?.('Memproses foto AI di browser (Puter.js)...')
-  try {
-    const puterFn = (window as any)?.puter?.ai?.txt2img
-    if (typeof puterFn === 'function') {
-      const puterImg: any = await puterFn(prompt)
-      let src = ''
-      if (typeof puterImg === 'string') src = puterImg
-      else if (puterImg && typeof puterImg.src === 'string') src = puterImg.src
-      else if (puterImg instanceof HTMLImageElement) src = puterImg.src
-      if (src) {
-        return { src, provider: 'puter-flux' }
-      }
-      throw new Error('Puter.js tidak mengembalikan gambar')
-    } else {
-      throw new Error('Puter.js tidak tersedia')
-    }
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Puter.js gagal'
-    onProgress?.(`Puter.js gagal: ${msg}. Mencoba jaringan komunitas...`)
-  }
-  // 2. AI Horde (second backup)
   const src = await generateHordeImage(prompt, key, onProgress)
   if (!src) throw new Error('AI Horde tidak mengembalikan gambar')
   return { src, provider: 'ai-horde' }
