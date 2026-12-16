@@ -1,5 +1,5 @@
 import { ensureSchema, json } from '../_lib/db'
-import { generateText, generateImage } from '../_lib/ai'
+import { generateText, generateImageCloudflare, generateImagePollinations } from '../_lib/ai'
 import { FREE_DAILY_LIMIT, FREE_UNLIMITED_UNTIL, isFreeUnlimited } from '../../shared/quota'
 
 function today(): string { return new Date().toISOString().slice(0, 10) }
@@ -16,7 +16,20 @@ export const onRequestPost: any = async (ctx: any) => {
   let body: any
   try { body = await request.json() } catch { return json({ error: 'Bad JSON' }, 400) }
 
-  const { topik, user_id, brand } = body || {}
+  const { topik, user_id, brand, forcePollinations, imagePrompt } = body || {}
+
+  // Force Pollinations fallback (called by client after Horde failure).
+  if (forcePollinations) {
+    const prompt = imagePrompt || (topik ? `Photorealistic commercial food photography of: ${topik}.` : '')
+    const b64 = await generateImagePollinations(prompt, env)
+    const imageMime = b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
+    return json({
+      provider: 'pollinations-fallback',
+      image_base64: b64,
+      mime_type: imageMime,
+    })
+  }
+
   if (!topik) return json({ error: 'Topik wajib' }, 400)
 
   const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'anon'
@@ -48,7 +61,7 @@ Aturan caption (standar profesional siap posting):
   2) Baris kosong, lalu highlight promo, tiap poin dipisah baris baru dengan emoji (misal 🧋, 🍩, ⏰, 💸).
   3) Baris kosong, lalu CTA natural seperti penulis asli Indonesia, contoh: "Tag teman ngopi kamu!" atau "Yuk mampir sebelum kehabisan!" atau "Ajak teman ngopi juga, ya!". CTA harus enak dibaca dan tidak rancu. Jangan susun kata secara canggung seperti "bareng teman ngopi kamu" atau "seru-seru kehabisan". Kalau ragu, pakai CTA yang pendek dan jelas.
   4) Baris kosong, lalu tulis PERSIS "[NAMA KEDAI / ALAMAT]" sebagai placeholder. Jangan pernah menggantinya dengan nama kedai atau alamat karangan.
-- WAJIB gunakan line break ganda (\n\n) antar bagian dan \n untuk daftar poin. Jangan menumpuk semua teks dalam satu paragraf.
+- WAJIB gunakan line break ganda (\\n\\n) antar bagian dan \\n untuk daftar poin. Jangan menumpuk semua teks dalam satu paragraf.
 - Bahasa Indonesia sehari-hari yang natural dan enak dibaca. Hindari kata kaku/formal iklan seperti "Belanja", "Diskon besar-besaran", "dapatkan segera", "nikmati", atau "buruan miliki". Jangan pakai "Hey".
 - Jangan mengarang harga, waktu, nama kedai, alamat, atau detail promo yang tidak ada di topik. Hanya pakai data dari topik dan brief brand.
 - Jangan menulis hashtag di dalam caption; taruh di field hashtags.
@@ -81,13 +94,12 @@ Aturan promo_headline:
 
 Hasilkan JSON valid tanpa markdown dengan field:
 {"caption":"...","hashtags":"#tag1 #tag2 #tag3 #tag4 #tag5","alt_text":"deskripsi gambar untuk aksesibilitas","image_prompt":"detailed English commercial photography prompt","promo_headline":"HEADLINE SINGKAT","tips":"1 kalimat saran posting"}`
-
   const textRes = await generateText(textPrompt, env)
 
   const fallbackImagePrompt = `Photorealistic commercial food photography of: ${topik}. Real appetizing food and drinks arranged naturally on a warm wooden cafe table, soft natural window light, cozy bokeh cafe background, 85mm lens, shallow depth of field, rich realistic textures.`
   const baseImagePrompt = textRes.image_prompt || fallbackImagePrompt
   const cleanConstraints = 'photorealistic commercial food photography, 85mm lens, shallow depth of field, soft natural window light, warm wooden cafe table, bokeh cafe background, iced drinks with condensation droplets and no steam, no text, no words, no letters, no labels, no logos, no watermark, plain unbranded glass and packaging'
-  const imagePrompt = `Photorealistic commercial food photo. Every cup, bottle, wrapper, plate, and package is completely blank with zero printed words, zero lettering, and zero logo. No text, no words, no letters, no labels, no watermark, no signage anywhere in the image. Cold or iced drinks have condensation droplets on the glass and absolutely no steam or smoke rising from them. ${baseImagePrompt}. ${cleanConstraints}.`
+  const fullImagePrompt = `Photorealistic commercial food photo. Every cup, bottle, wrapper, plate, and package is completely blank with zero printed words, zero lettering, and zero logo. No text, no words, no letters, no labels, no watermark, no signage anywhere in the image. Cold or iced drinks have condensation droplets on the glass and absolutely no steam or smoke rising from them. ${baseImagePrompt}. ${cleanConstraints}.`
 
   // Append the posting tip to the caption as a clean closing section.
   if (textRes.tips && !/tips posting/i.test(textRes.caption)) {
@@ -97,11 +109,45 @@ Hasilkan JSON valid tanpa markdown dengan field:
   }
 
   const imageErrors: string[] = []
-  const imageResult = await generateImage(imagePrompt, env, imageErrors)
-  const imageB64 = imageResult.image
-  // NVIDIA returns JPEG bytes, Workers AI returns PNG. Detect from the base64 prefix.
-  const imageMime = imageB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
+  const cfB64 = await generateImageCloudflare(fullImagePrompt, env, imageErrors)
 
+  if (cfB64 && cfB64.length > 100) {
+    const imageMime = cfB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
+    const fallbackHeadline = (() => {
+      const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
+      if (clean.length <= 34) return clean
+      const cut = clean.slice(0, 34)
+      const sp = cut.lastIndexOf(' ')
+      return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
+    })()
+    const promoHeadline = (textRes.promo_headline || fallbackHeadline).slice(0, 48)
+
+    // increment quota
+    await env.DB.prepare(
+      'INSERT INTO usage (identifier, date, count) VALUES (?, ?, 1) ON CONFLICT(identifier, date) DO UPDATE SET count = count + 1'
+    ).bind(identifier, date).run()
+
+    const newUsed = used + 1
+    return json({
+      tier,
+      used: newUsed,
+      limit,
+      remaining: unlimited ? limit : Math.max(0, limit - newUsed),
+      unlimited,
+      promoUntil: unlimited ? FREE_UNLIMITED_UNTIL : null,
+      caption: textRes.caption,
+      hashtags: textRes.hashtags,
+      alt_text: textRes.alt_text,
+      promo_headline: promoHeadline,
+      image_base64: cfB64,
+      mime_type: imageMime,
+      provider: 'cloudflare-flux-schnell',
+      ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
+    })
+  }
+
+  // Cloudflare failed: hand off to client-side AI Horde.
+  const hordeApiKey = env.RobotKonten_Horde_AI || '0000000000'
   const fallbackHeadline = (() => {
     const clean = topik.replace(/\s+/g, ' ').trim().toUpperCase()
     if (clean.length <= 34) return clean
@@ -111,7 +157,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
   })()
   const promoHeadline = (textRes.promo_headline || fallbackHeadline).slice(0, 48)
 
-  // increment quota
+  // increment quota (text already generated)
   await env.DB.prepare(
     'INSERT INTO usage (identifier, date, count) VALUES (?, ?, 1) ON CONFLICT(identifier, date) DO UPDATE SET count = count + 1'
   ).bind(identifier, date).run()
@@ -128,8 +174,9 @@ Hasilkan JSON valid tanpa markdown dengan field:
     hashtags: textRes.hashtags,
     alt_text: textRes.alt_text,
     promo_headline: promoHeadline,
-    image_base64: imageB64,
-    mime_type: imageMime,
-    ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors, provider: imageResult.provider } } : {}),
+    fallbackToClientHorde: true,
+    imagePrompt: fullImagePrompt,
+    hordeApiKey,
+    ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
   })
 }

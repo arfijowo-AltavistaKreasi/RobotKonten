@@ -31,6 +31,7 @@ function stripB64(s: string) { return s.replace(/^data:[^,]+,/, '') }
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
+    if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
     img.onerror = () => reject(new Error('Gambar gagal dimuat'))
     img.src = src
@@ -145,6 +146,60 @@ function drawWatermark(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement)
   ctx.restore()
 }
 
+async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (m: string) => void): Promise<string> {
+  const key = apiKey || '0000000000'
+  onProgress?.('Mengirim ke jaringan komunitas...')
+  const startRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': key,
+      'Client-Agent': 'robotkonten-pwa:1.0:web',
+    },
+    body: JSON.stringify({
+      prompt,
+      params: { width: 1024, height: 1024, steps: 20, n: 1 },
+      models: ['Flux.1-Schnell fp8', 'Deliberate', 'AlbedoBase XL (SDXL)'],
+      r2: true,
+    }),
+  })
+  if (!startRes.ok) {
+    const body = await startRes.text().catch(() => '')
+    throw new Error(`AI Horde gagal: ${startRes.status} ${body.slice(0, 200)}`)
+  }
+  const startData: any = await startRes.json()
+  const id = startData?.id
+  if (!id) throw new Error('AI Horde: tidak ada id')
+
+  const deadline = Date.now() + 35000
+  let done = false
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2500))
+    onProgress?.('Menunggu antrean jaringan komunitas...')
+    const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`)
+    if (!checkRes.ok) throw new Error(`AI Horde check gagal: ${checkRes.status}`)
+    const checkData: any = await checkRes.json()
+    if (checkData?.faulted) throw new Error('AI Horde: generasi gagal')
+    if (checkData?.done === true) { done = true; break }
+  }
+  if (!done) throw new Error('AI Horde timeout')
+
+  const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${id}`)
+  if (!statusRes.ok) throw new Error(`AI Horde status gagal: ${statusRes.status}`)
+  const statusData: any = await statusRes.json()
+  const img = statusData?.generations?.[0]?.img
+  if (!img) throw new Error('AI Horde: tidak ada gambar')
+  if (typeof img === 'string' && /^https?:\/\//.test(img)) {
+    return img
+  }
+  if (typeof img === 'string') {
+    const m = img.match(/^data:[^;]+;base64,(.+)$/)
+    if (m) return `data:image/png;base64,${m[1]}`
+    return `data:image/png;base64,${img}`
+  }
+  throw new Error('AI Horde: format gambar tidak didukung')
+}
+
 export default function Buat() {
   const [topik, setTopik] = useState('')
   const [ratio, setRatio] = useState<Ratio>('1:1')
@@ -153,7 +208,8 @@ export default function Buat() {
   const [result, setResult] = useState<GenResult | null>(null)
   const [finalMediaId, setFinalMediaId] = useState<number | null>(null)
   const [finalB64, setFinalB64] = useState<string>('')
-  const [rawB64, setRawB64] = useState<string>('')
+  const [rawSrc, setRawSrc] = useState<string>('')
+  const [progress, setProgress] = useState<string>('')
   const [headline, setHeadline] = useState('')
   const [bannerStyle, setBannerStyle] = useState<BannerStyle>('maroon')
   const [overlayPos, setOverlayPos] = useState<OverlayPos>('top')
@@ -176,7 +232,7 @@ export default function Buat() {
   }
 
   const compose = async (
-    raw: string,
+    src: string,
     tier: string,
     brand: any,
     text: string,
@@ -184,9 +240,9 @@ export default function Buat() {
     pos: OverlayPos,
   ): Promise<string> => {
     const canvas = canvasRef.current
-    if (!canvas || !raw) return ''
+    if (!canvas || !src) return ''
     try {
-      const img = await loadImage(`data:${raw.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${raw}`)
+      const img = await loadImage(src)
       canvas.width = img.width
       canvas.height = img.height
       const ctx = canvas.getContext('2d')
@@ -222,10 +278,10 @@ export default function Buat() {
   }
 
   useEffect(() => {
-    if (!rawB64 || !result) return
+    if (!rawSrc || !result) return
     let cancelled = false
     const timer = setTimeout(() => {
-      compose(rawB64, result.tier, getBrand(), headline, bannerStyle, overlayPos).then((b64) => {
+      compose(rawSrc, result.tier, getBrand(), headline, bannerStyle, overlayPos).then((b64) => {
         if (!cancelled && !b64) console.error('Gagal render ulang gambar')
       })
     }, 120)
@@ -233,7 +289,7 @@ export default function Buat() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [rawB64, headline, bannerStyle, overlayPos, result])
+  }, [rawSrc, headline, bannerStyle, overlayPos, result])
 
   const generate = async () => {
     if (!topik.trim()) { setError('Topik wajib diisi'); return }
@@ -242,7 +298,8 @@ export default function Buat() {
     setResult(null)
     setFinalMediaId(null)
     setFinalB64('')
-    setRawB64('')
+    setRawSrc('')
+    setProgress('')
     try {
       const brand = getBrand()
       const res = await fetch('/api/generate', {
@@ -252,15 +309,44 @@ export default function Buat() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Gagal generate')
-      setResult(data)
-      setRawB64(data.image_base64)
+
+      let imageSrc = ''
+      let provider = data.provider || 'cloudflare-flux-schnell'
+
+      if (data.fallbackToClientHorde) {
+        // Client-side AI Horde
+        setProgress('Kuota server utama penuh, memproses via jaringan komunitas...')
+        try {
+          imageSrc = await generateHordeImage(data.imagePrompt, data.hordeApiKey, (m) => setProgress(m))
+          provider = 'ai-horde'
+        } catch {
+          setProgress('Gagal via jaringan komunitas, mencoba cadangan terakhir...')
+          const r2 = await fetch('/api/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topik, user_id: user?.id, brand, forcePollinations: true, imagePrompt: data.imagePrompt }),
+          })
+          const d2 = await r2.json()
+          if (!r2.ok) throw new Error(d2.error || 'Gagal generate')
+          const b64 = d2.image_base64
+          imageSrc = `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
+          provider = d2.provider || 'pollinations-fallback'
+        }
+      } else {
+        const b64 = data.image_base64
+        imageSrc = `data:${b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'};base64,${b64}`
+      }
+
+      const resultData = { ...data, image_base64: imageSrc.startsWith('data:') ? imageSrc.replace(/^data:[^,]+,/, '') : '', provider }
+      setResult(resultData as any)
+      setRawSrc(imageSrc)
 
       const hl = (data.promo_headline || autoHeadline(topik)).slice(0, 48)
       setHeadline(hl)
       setBannerStyle('maroon')
       setOverlayPos('top')
 
-      const final = await compose(data.image_base64, data.tier, brand, hl, 'maroon', 'top')
+      const final = await compose(imageSrc, data.tier, brand, hl, 'maroon', 'top')
       if (!final) throw new Error('Gagal memproses gambar')
 
       // upload final
@@ -292,7 +378,9 @@ export default function Buat() {
       const uid = user?.id
       const qurl = uid ? `/api/quota?user_id=${uid}` : '/api/quota'
       fetch(qurl).then((r) => r.json()).then(setQuota).catch(() => {})
+      setProgress('')
     } catch (e) {
+      setProgress('')
       setError(e instanceof Error ? e.message : 'Gagal')
     } finally {
       setLoading(false)
@@ -394,6 +482,7 @@ export default function Buat() {
         </div>
       )}
 
+      {progress && <div className="mt-3 text-xs text-center text-stone-600">{progress}</div>}
       {error && <div className="mt-3 text-xs text-center text-red-600">{error}</div>}
 
       {result && (
@@ -406,7 +495,7 @@ export default function Buat() {
               className="w-full rounded-2xl border border-stone-200" />
           ) : null}
 
-          {rawB64 && (
+          {rawSrc && (
             <div className="bg-white rounded-2xl border border-stone-200 p-3 space-y-2">
               <div className="text-xs font-medium text-stone-700">Teks Promo di Gambar</div>
               <input value={headline} onChange={(e) => setHeadline(e.target.value)} maxLength={48}
