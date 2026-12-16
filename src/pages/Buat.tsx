@@ -163,7 +163,7 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     body: JSON.stringify({
       prompt,
       params: { width: 768, height: 768, steps: 15, n: 1 },
-      models: ['AlbedoBase XL (SDXL)', 'Deliberate', 'ICBINP - I Can\'t Believe It\'s Not Photography'],
+      models: ['AlbedoBase XL (SDXL)', 'Deliberate'],
       r2: true,
     }),
   })
@@ -430,10 +430,10 @@ export default function Buat() {
       let provider = data.provider || 'nvidia-nim'
 
       if (data.fallbackToClientHorde) {
-        // Client-side AI Horde
         setProgress('Kuota server utama penuh, memproses via jaringan komunitas...')
         try {
           imageSrc = await generateHordeImage(data.imagePrompt, data.hordeApiKey, (m) => setProgress(m))
+          if (!imageSrc) throw new Error('empty')
           provider = 'ai-horde'
         } catch {
           setProgress('Gagal via jaringan komunitas, menggunakan poster cerdas...')
@@ -441,7 +441,12 @@ export default function Buat() {
           provider = 'smart-canvas-poster'
         }
       } else {
-        imageSrc = b64ToDataUrl(data.image_base64)
+        imageSrc = data.image_base64 ? b64ToDataUrl(data.image_base64) : ''
+      }
+
+      if (!imageSrc) {
+        imageSrc = renderSmartPoster(topik, brand)
+        provider = 'smart-canvas-poster'
       }
 
       const resultData = { ...data, image_base64: imageSrc.startsWith('data:') ? imageSrc.replace(/^data:[^,]+,/, '') : '', provider }
@@ -453,8 +458,17 @@ export default function Buat() {
       setBannerStyle('maroon')
       setOverlayPos('top')
 
-      const final = await compose(imageSrc, data.tier, brand, hl, 'maroon', 'top')
-      if (!final) throw new Error('Gagal memproses gambar')
+      let final = await compose(imageSrc, data.tier, brand, hl, 'maroon', 'top')
+      if (!final) {
+        const fallbackSrc = renderSmartPoster(topik, brand)
+        setRawSrc(fallbackSrc)
+        final = await compose(fallbackSrc, data.tier, brand, hl, 'maroon', 'top')
+        if (!final) {
+          const b64 = stripB64(fallbackSrc)
+          setFinalB64(b64)
+          final = b64
+        }
+      }
 
       // upload final
       const up = await fetch('/api/media', {

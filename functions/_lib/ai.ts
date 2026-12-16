@@ -50,20 +50,9 @@ function errText(e: unknown): string {
   return String(e)
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms)
-    p.then(
-      (v) => { clearTimeout(timer); resolve(v) },
-      (e) => { clearTimeout(timer); reject(e) },
-    )
-  })
-}
-
 // Model IDs. Prioritize gemini-2.5-flash (with gemini-2.0-flash fallback) to avoid 429 limits.
 const GEMINI_TEXT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash']
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
-const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
 // Image generation: NVIDIA NIM (RobotKonten_Nvidia_API) is primary; client-side AI Horde then Smart Canvas poster fallback.
 
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
@@ -174,24 +163,6 @@ export async function generateText(prompt: string, env: any): Promise<TextResult
     } catch (e) { errs.push('openrouter: ' + errText(e)); console.error('generateText: OpenRouter failed:', errText(e)) }
   } else {
     errs.push('openrouter: RobotKonten_OR_API not set')
-  }
-
-  // 5. Workers AI
-  for (const model of WORKERS_TEXT_MODELS) {
-    try {
-      const res: any = await withTimeout(Promise.resolve(env.AI.run(model, {
-        messages: [{ role: 'user', content: prompt }],
-      })), 30000, `Workers AI ${model}`)
-      const t = res?.response || res?.result?.response || res?.choices?.[0]?.message?.content
-      if (t && String(t).trim()) {
-        console.log(`generateText: provider=workers-ai model=${model}`)
-        return parseText(String(t))
-      }
-      errs.push(`workers-ai ${model}: empty text`)
-    } catch (e) {
-      errs.push(`workers-ai ${model}: ${errText(e)}`)
-      console.error(`generateText: Workers AI ${model} failed:`, errText(e))
-    }
   }
 
   // fallback
@@ -337,40 +308,37 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
     console.error('generateImageNvidia:', msg)
   }
 
-  // Priority 2: GenAI endpoint (flux.1-dev, then stable-diffusion-3.5-large).
-  const genaiModels = ['black-forest-labs/flux.1-dev', 'stabilityai/stable-diffusion-3.5-large']
-  for (const model of genaiModels) {
-    try {
-      const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${model}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 25, seed: 0 }),
-        signal: AbortSignal.timeout(90000),
-      })
-      if (!r.ok) {
-        const b = (await r.text().catch(() => '')).slice(0, 400)
-        throw new Error(`HTTP ${r.status}: ${b}`)
-      }
-      const d: any = await r.json()
-      let b64 = ''
-      const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.data?.image, d?.data?.artifacts?.[0]?.base64, d?.b64_json, d?.base64]
-      for (const c of candidates) {
-        if (typeof c === 'string' && c.length > 50) { b64 = c; break }
-      }
-      if (b64 && b64.length > 100) {
-        console.log(`generateImageNvidia: provider=nvidia-nim ${model}`)
-        return cleanB64(b64)
-      }
-      errs.push(`nvidia-nim ${model}: empty image`)
-    } catch (e) {
-      const msg = `nvidia-nim ${model}: ${errText(e)}`
-      errs.push(msg)
-      console.error('generateImageNvidia:', msg)
+  // Priority 2: GenAI FLUX.1-dev endpoint.
+  try {
+    const r = await fetch('https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 25, cfg_scale: 5, seed: 0 }),
+      signal: AbortSignal.timeout(90000),
+    })
+    if (!r.ok) {
+      const b = (await r.text().catch(() => '')).slice(0, 400)
+      throw new Error(`HTTP ${r.status}: ${b}`)
     }
+    const d: any = await r.json()
+    let b64 = ''
+    const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.data?.image, d?.data?.artifacts?.[0]?.base64, d?.b64_json, d?.base64]
+    for (const c of candidates) {
+      if (typeof c === 'string' && c.length > 50) { b64 = c; break }
+    }
+    if (b64 && b64.length > 100) {
+      console.log('generateImageNvidia: provider=nvidia-nim black-forest-labs/flux.1-dev')
+      return cleanB64(b64)
+    }
+    errs.push('nvidia-nim black-forest-labs/flux.1-dev: empty image')
+  } catch (e) {
+    const msg = `nvidia-nim black-forest-labs/flux.1-dev: ${errText(e)}`
+    errs.push(msg)
+    console.error('generateImageNvidia:', msg)
   }
 
   return ''
