@@ -67,8 +67,83 @@ const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']
 const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v4.1-flash-1017']
 // Image generation: 3-tier fallback handled in generateImage below.
 // Layer 1 = Cloudflare Workers AI flux-1-schnell (steps: 4).
-// Layer 2 = Pollinations.ai fallback (AI Horde removed: IP blocked).
+// Layer 2 = AI Horde (RobotKonten_Horde_AI). Layer 3 = Pollinations.ai.
 const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
+
+async function hordeImage(prompt: string, env: any): Promise<string> {
+  const key = env.RobotKonten_Horde_AI || '0000000000'
+  const startRes = await fetch('https://aihorde.net/api/v2/generate/async', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': key,
+      'Client-Agent': 'robotkonten:1.0:cloudflare-worker',
+    },
+    body: JSON.stringify({
+      prompt,
+      params: { width: 1024, height: 1024, steps: 20, n: 1 },
+      models: ['Flux.1-Schnell fp8', 'Deliberate', 'AlbedoBase XL (SDXL)'],
+      r2: true,
+    }),
+    signal: AbortSignal.timeout(20000),
+  })
+  if (!startRes.ok) {
+    const body = (await startRes.text().catch(() => '')).slice(0, 300)
+    const ipBlocked = startRes.status === 403 && /timeoutip|ip.*timeout|abuse/i.test(body)
+    const msg = ipBlocked
+      ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${body}`
+      : `horde start HTTP ${startRes.status}: ${body}`
+    console.error('generateImage: AI Horde failed fast:', msg)
+    throw new Error(msg)
+  }
+  const startData: any = await startRes.json()
+  const id = startData?.id
+  if (!id) throw new Error('horde: no generation id')
+
+  const deadline = Date.now() + 28000
+  let done = false
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const checkRes = await fetch(`https://aihorde.net/api/v2/generate/check/${id}`, {
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!checkRes.ok) {
+      const b = (await checkRes.text().catch(() => '')).slice(0, 300)
+      const ipBlocked = checkRes.status === 403 && /timeoutip|abuse/i.test(b)
+      const msg = ipBlocked ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${b}` : `horde check HTTP ${checkRes.status}: ${b}`
+      console.error('generateImage: AI Horde failed fast:', msg)
+      throw new Error(msg)
+    }
+    const checkData: any = await checkRes.json()
+    if (checkData?.faulted) throw new Error('horde: generation faulted')
+    if (checkData?.done === true) { done = true; break }
+  }
+  if (!done) throw new Error('horde: timeout waiting for completion')
+
+  const statusRes = await fetch(`https://aihorde.net/api/v2/generate/status/${id}`, {
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!statusRes.ok) {
+    const b = (await statusRes.text().catch(() => '')).slice(0, 300)
+    const ipBlocked = statusRes.status === 403 && /timeoutip|abuse/i.test(b)
+    const msg = ipBlocked ? `ai-horde: IP blocked by abuse prevention (TimeoutIP) - ${b}` : `horde status HTTP ${statusRes.status}: ${b}`
+    console.error('generateImage: AI Horde failed fast:', msg)
+    throw new Error(msg)
+  }
+  const statusData: any = await statusRes.json()
+  const img = statusData?.generations?.[0]?.img
+  if (!img) throw new Error('horde: no image in status')
+  if (typeof img === 'string' && /^https?:\/\//.test(img)) {
+    const imgRes = await fetch(img, { signal: AbortSignal.timeout(20000) })
+    if (!imgRes.ok) throw new Error(`horde image download HTTP ${imgRes.status}`)
+    return b64encodeBytes(new Uint8Array(await imgRes.arrayBuffer()))
+  }
+  if (typeof img === 'string') {
+    const m = img.match(/^data:[^;]+;base64,(.+)$/)
+    return m ? m[1] : img
+  }
+  throw new Error('horde: unsupported image format')
+}
 
 async function pollinationsImage(prompt: string, env: any): Promise<string> {
   let url: string
@@ -319,7 +394,20 @@ export async function generateImage(prompt: string, env: any, errs: string[] = [
     console.error('generateImage: Workers AI flux-1-schnell failed:', errText(e))
   }
 
-  // Layer 2: Pollinations.ai fallback.
+  // Layer 2: AI Horde (RobotKonten_Horde_AI).
+  try {
+    const b64 = await withTimeout(hordeImage(prompt, env), 32000, 'AI Horde')
+    if (b64 && typeof b64 === 'string' && b64.length > 100) {
+      console.log('generateImage: provider=ai-horde')
+      return { image: b64, provider: 'ai-horde' }
+    }
+    errs.push('ai-horde: no image data')
+  } catch (e) {
+    errs.push(errText(e))
+    console.error('generateImage: AI Horde failed:', errText(e))
+  }
+
+  // Layer 3: Pollinations.ai fallback.
   try {
     const b64 = await withTimeout(pollinationsImage(prompt, env), 35000, 'Pollinations')
     if (b64 && typeof b64 === 'string' && b64.length > 100) {
