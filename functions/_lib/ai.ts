@@ -283,31 +283,30 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
     return ''
   }
 
-  const extractB64 = (d: any): string => {
-    if (!d || typeof d !== 'object') return ''
-    const candidates = [
-      d?.artifacts?.[0]?.base64,
-      d?.data?.artifacts?.[0]?.base64,
-      d?.image,
-      d?.data?.image,
-      d?.base64,
-      d?.b64_json,
-    ]
-    for (const c of candidates) {
-      if (typeof c === 'string' && c.length > 50) return c
-    }
-    return ''
+  const cleanB64 = (s: string): string => s.replace(/^data:[^,]+,/, '')
+
+  const urlToB64 = async (url: string): Promise<string> => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(60000) })
+    if (!r.ok) throw new Error(`download HTTP ${r.status}`)
+    const buf = await r.arrayBuffer()
+    return b64encodeBytes(new Uint8Array(buf))
   }
 
-  const callEndpoint = async (url: string, body: any): Promise<string> => {
-    const r = await fetch(url, {
+  // Priority 1: OpenAI-compatible NVIDIA image generation API.
+  try {
+    const r = await fetch('https://ai.api.nvidia.com/v1/images/generations', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${key}`,
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        model: 'black-forest-labs/flux-3-image-klein',
+        prompt,
+        response_format: 'b64_json',
+        size: '1024x1024',
+      }),
       signal: AbortSignal.timeout(90000),
     })
     if (!r.ok) {
@@ -315,43 +314,63 @@ export async function generateImageNvidia(prompt: string, env: any, errs: string
       throw new Error(`HTTP ${r.status}: ${b}`)
     }
     const d: any = await r.json()
-    const b64 = extractB64(d)
-    if (!b64) throw new Error(`no image data (response: ${JSON.stringify(d)?.slice(0, 300)})`)
-    return b64.replace(/^data:[^,]+,/, '')
-  }
-
-  // Priority 1: FLUX.1 schnell
-  try {
-    const b64 = await callEndpoint(
-      'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-schnell',
-      { prompt, width: 1024, height: 1024, steps: 4, seed: 0 },
-    )
-    if (b64 && b64.length > 100) {
-      console.log('generateImageNvidia: provider=nvidia-nim flux.1-schnell')
-      return b64
+    let b64 = ''
+    const entry = d?.data?.[0]
+    if (entry && typeof entry.b64_json === 'string' && entry.b64_json.length > 50) {
+      b64 = entry.b64_json
+    } else if (entry && typeof entry.url === 'string' && entry.url) {
+      b64 = await urlToB64(entry.url)
+    } else {
+      const candidates = [d?.b64_json, d?.image, d?.base64, d?.data?.b64_json]
+      for (const c of candidates) {
+        if (typeof c === 'string' && c.length > 50) { b64 = c; break }
+      }
     }
-    errs.push('nvidia-nim flux.1-schnell: empty image')
+    if (b64 && b64.length > 100) {
+      console.log('generateImageNvidia: provider=nvidia-nim flux-3-image-klein')
+      return cleanB64(b64)
+    }
+    errs.push('nvidia-nim flux-3-image-klein: empty image')
   } catch (e) {
-    const msg = `nvidia-nim flux.1-schnell: ${errText(e)}`
+    const msg = `nvidia-nim flux-3-image-klein: ${errText(e)}`
     errs.push(msg)
     console.error('generateImageNvidia:', msg)
   }
 
-  // Fallback: Stable Diffusion XL
-  try {
-    const b64 = await callEndpoint(
-      'https://ai.api.nvidia.com/v1/genai/stabilityai/stable-diffusion-xl',
-      { text_prompts: [{ text: prompt, weight: 1 }], cfg_scale: 5, sampler: 'K_EULER_ANCESTRAL', steps: 25, seed: 0 },
-    )
-    if (b64 && b64.length > 100) {
-      console.log('generateImageNvidia: provider=nvidia-nim stable-diffusion-xl')
-      return b64
+  // Priority 2: GenAI endpoint (flux.1-dev, then stable-diffusion-3.5-large).
+  const genaiModels = ['black-forest-labs/flux.1-dev', 'stabilityai/stable-diffusion-3.5-large']
+  for (const model of genaiModels) {
+    try {
+      const r = await fetch(`https://ai.api.nvidia.com/v1/genai/${model}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 25, seed: 0 }),
+        signal: AbortSignal.timeout(90000),
+      })
+      if (!r.ok) {
+        const b = (await r.text().catch(() => '')).slice(0, 400)
+        throw new Error(`HTTP ${r.status}: ${b}`)
+      }
+      const d: any = await r.json()
+      let b64 = ''
+      const candidates = [d?.image, d?.artifacts?.[0]?.base64, d?.data?.image, d?.data?.artifacts?.[0]?.base64, d?.b64_json, d?.base64]
+      for (const c of candidates) {
+        if (typeof c === 'string' && c.length > 50) { b64 = c; break }
+      }
+      if (b64 && b64.length > 100) {
+        console.log(`generateImageNvidia: provider=nvidia-nim ${model}`)
+        return cleanB64(b64)
+      }
+      errs.push(`nvidia-nim ${model}: empty image`)
+    } catch (e) {
+      const msg = `nvidia-nim ${model}: ${errText(e)}`
+      errs.push(msg)
+      console.error('generateImageNvidia:', msg)
     }
-    errs.push('nvidia-nim stable-diffusion-xl: empty image')
-  } catch (e) {
-    const msg = `nvidia-nim stable-diffusion-xl: ${errText(e)}`
-    errs.push(msg)
-    console.error('generateImageNvidia:', msg)
   }
 
   return ''
