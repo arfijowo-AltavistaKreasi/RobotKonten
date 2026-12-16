@@ -1,5 +1,5 @@
 import { ensureSchema, json } from '../_lib/db'
-import { generateText, generateImageCloudflare, generateImagePollinations } from '../_lib/ai'
+import { generateText, generateImageCloudflare } from '../_lib/ai'
 import { FREE_DAILY_LIMIT, FREE_UNLIMITED_UNTIL, isFreeUnlimited } from '../../shared/quota'
 
 function today(): string { return new Date().toISOString().slice(0, 10) }
@@ -24,23 +24,7 @@ export const onRequestPost: any = async (ctx: any) => {
   let body: any
   try { body = await request.json() } catch { return json({ error: 'Bad JSON' }, 400) }
 
-  const { topik, user_id, brand, forcePollinations, imagePrompt } = body || {}
-
-  // Force Pollinations fallback (called by client after Horde failure).
-  if (forcePollinations) {
-    try {
-      const prompt = imagePrompt || (topik ? `Photorealistic commercial food photography of: ${topik}.` : '')
-      const b64 = await generateImagePollinations(prompt, env)
-      const imageMime = b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png'
-      return json({
-        provider: 'pollinations-fallback',
-        image_base64: b64,
-        mime_type: imageMime,
-      })
-    } catch (e) {
-      return json({ error: e instanceof Error ? e.message : 'Pollinations gagal' }, 500)
-    }
-  }
+  const { topik, user_id, brand } = body || {}
 
   if (!topik) return json({ error: 'Topik wajib' }, 400)
 
@@ -153,6 +137,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
 
   // Cloudflare failed: hand off to client-side AI Horde.
   const hordeApiKey = env.RobotKonten_Horde_AI || '0000000000'
+  const imageError = (imageErrors || []).join(' | ')
   const promoHeadline = (textRes.promo_headline || autoHeadline(topik)).slice(0, 48)
 
   // increment quota (text already generated)
@@ -175,6 +160,7 @@ Hasilkan JSON valid tanpa markdown dengan field:
     fallbackToClientHorde: true,
     imagePrompt: fullImagePrompt,
     hordeApiKey,
+    image_error: imageError,
     ...(request.headers.get('x-debug') === '1' ? { debug: { text: textRes.errors || [], image: imageErrors } } : {}),
   })
 }

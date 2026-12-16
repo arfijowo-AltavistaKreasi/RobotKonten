@@ -162,8 +162,8 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     },
     body: JSON.stringify({
       prompt,
-      params: { width: 1024, height: 1024, steps: 20, n: 1 },
-      models: ['Flux.1-Schnell fp8', 'Deliberate', 'AlbedoBase XL (SDXL)'],
+      params: { width: 768, height: 768, steps: 15, n: 1 },
+      models: ['AlbedoBase XL (SDXL)', 'Deliberate', 'ICBINP - I Can\'t Believe It\'s Not Photography'],
       r2: true,
     }),
   })
@@ -202,6 +202,118 @@ async function generateHordeImage(prompt: string, apiKey: string, onProgress?: (
     return `data:image/png;base64,${img}`
   }
   throw new Error('AI Horde: format gambar tidak didukung')
+}
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  if (typeof (ctx as any).roundRect === 'function') {
+    (ctx as any).roundRect(x, y, w, h, r)
+  } else {
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + w - r, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+    ctx.lineTo(x + w, y + h - r)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+    ctx.lineTo(x + r, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+    ctx.lineTo(x, y + r)
+    ctx.quadraticCurveTo(x, y, x + r, y)
+  }
+}
+
+function renderSmartPoster(topic: string, brand: any): string {
+  const size = 1024
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  const brandColor = (brand && brand.warna_utama) || '#800020'
+
+  // Modern gradient background.
+  const g = ctx.createLinearGradient(0, 0, size, size)
+  g.addColorStop(0, '#14060a')
+  g.addColorStop(0.45, brandColor)
+  g.addColorStop(1, '#f3e3dd')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, size, size)
+
+  // Subtle geometric pattern: concentric rings.
+  ctx.save()
+  ctx.globalAlpha = 0.07
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 2
+  for (let i = 0; i < 14; i++) {
+    ctx.beginPath()
+    ctx.arc(size / 2, size / 2, 60 + i * 52, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // Subtle dot grid.
+  ctx.save()
+  ctx.globalAlpha = 0.12
+  ctx.fillStyle = '#ffffff'
+  for (let y = 40; y < size; y += 46) {
+    for (let x = 40; x < size; x += 46) {
+      ctx.beginPath()
+      ctx.arc(x, y, 1.6, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+
+  // Product frame.
+  const frameW = size * 0.62
+  const frameH = size * 0.46
+  const fx = (size - frameW) / 2
+  const fy = size * 0.18
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.4)'
+  ctx.shadowBlur = 48
+  ctx.shadowOffsetY = 12
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'
+  ctx.beginPath()
+  roundRectPath(ctx, fx, fy, frameW, frameH, 36)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  roundRectPath(ctx, fx, fy, frameW, frameH, 36)
+  ctx.stroke()
+  ctx.restore()
+
+  // Simple product silhouette (cup) inside frame.
+  ctx.save()
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'
+  const cx = size / 2
+  const cy = fy + frameH / 2
+  ctx.beginPath()
+  ctx.ellipse(cx, cy + 20, frameW * 0.18, frameH * 0.12, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'
+  ctx.beginPath()
+  ctx.ellipse(cx, cy - 10, frameW * 0.15, frameH * 0.22, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Promo typography.
+  const headline = (topic || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 34) || 'PROMO SPESIAL'
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  ctx.shadowBlur = 16
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 62px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+  ctx.fillText(headline, size / 2, size * 0.78)
+  ctx.shadowBlur = 0
+  ctx.fillStyle = 'rgba(255,255,255,0.88)'
+  ctx.font = '500 26px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+  ctx.fillText('Promo Spesial Hari Ini', size / 2, size * 0.86)
+  ctx.restore()
+
+  return canvas.toDataURL('image/png')
 }
 
 export default function Buat() {
@@ -324,16 +436,9 @@ export default function Buat() {
           imageSrc = await generateHordeImage(data.imagePrompt, data.hordeApiKey, (m) => setProgress(m))
           provider = 'ai-horde'
         } catch {
-          setProgress('Gagal via jaringan komunitas, mencoba cadangan terakhir...')
-          const r2 = await fetch('/api/generate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topik, user_id: user?.id, brand, forcePollinations: true, imagePrompt: data.imagePrompt }),
-          })
-          const d2 = await r2.json()
-          if (!r2.ok) throw new Error(d2.error || 'Gagal generate')
-          imageSrc = b64ToDataUrl(d2.image_base64)
-          provider = d2.provider || 'pollinations-fallback'
+          setProgress('Gagal via jaringan komunitas, menggunakan poster cerdas...')
+          imageSrc = renderSmartPoster(topik, brand)
+          provider = 'smart-canvas-poster'
         }
       } else {
         imageSrc = b64ToDataUrl(data.image_base64)

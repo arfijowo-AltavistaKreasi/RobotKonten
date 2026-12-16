@@ -69,26 +69,6 @@ const WORKERS_TEXT_MODELS = ['@cf/qwen/qwen3.8-27b', '@cf/deepseek-ai/deepseek-v
 // On failure, generate.ts hands off to client-side AI Horde, then Pollinations.
 const WORKERS_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell'
 
-export async function generateImagePollinations(prompt: string, env: any): Promise<string> {
-  // Pollinations builds the image via a GET URL, so keep the prompt short to
-  // avoid oversized URLs (and Worker 1101 errors) on long image prompts.
-  const safePrompt = (prompt || '').slice(0, 400)
-  let url: string
-  if (env.POLLINATIONS_API_KEY) {
-    url = `https://gen.pollinations.ai/image/${encodeURIComponent(safePrompt)}?model=flux&width=1024&height=1024&nologo=true`
-  } else {
-    url = `https://image.pollinations.ai/prompt/${encodeURIComponent(safePrompt)}?width=768&height=768&nologo=true`
-  }
-  const headers: any = {}
-  if (env.POLLINATIONS_API_KEY) headers['Authorization'] = `Bearer ${env.POLLINATIONS_API_KEY}`
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) })
-  if (!res.ok) {
-    const body = (await res.text().catch(() => '')).slice(0, 300)
-    throw new Error(`pollinations HTTP ${res.status}: ${body}`)
-  }
-  return b64encodeBytes(new Uint8Array(await res.arrayBuffer()))
-}
-
 export async function generateText(prompt: string, env: any): Promise<TextResult> {
   const errs: string[] = []
 
@@ -298,21 +278,55 @@ function parseText(raw: string): TextResult {
 
 
 export async function generateImageCloudflare(prompt: string, env: any, errs: string[] = []): Promise<string> {
+  if (!env || !env.AI || typeof env.AI.run !== 'function') {
+    const msg = 'workers-ai-image flux-1-schnell: env.AI binding is undefined or not callable'
+    errs.push(msg)
+    console.error('generateImageCloudflare:', msg)
+    return ''
+  }
   try {
     const res: any = await withTimeout(
       Promise.resolve(env.AI.run(WORKERS_IMAGE_MODEL, { prompt, steps: 4 })),
       45000,
       'Workers AI flux-1-schnell',
     )
-    const b64 = res?.image || res?.result?.image || res?.response?.image || (await readStreamToB64(res))
+    let b64 = ''
+    try {
+      if (typeof res === 'string') {
+        const m = res.match(/^data:[^;]+;base64,(.+)$/)
+        b64 = m ? m[1] : res
+      } else if (res instanceof ArrayBuffer) {
+        b64 = b64encodeBytes(new Uint8Array(res))
+      } else if (res instanceof Uint8Array) {
+        b64 = b64encodeBytes(res)
+      } else if (res && typeof res === 'object') {
+        if (res.image != null) b64 = await readStreamToB64(res.image)
+        else if (res.result?.image != null) b64 = await readStreamToB64(res.result.image)
+        else if (res.response?.image != null) b64 = await readStreamToB64(res.response.image)
+        else if (res.b64_json) b64 = String(res.b64_json)
+        else if (res.base64) b64 = String(res.base64)
+        else if (res.data != null) b64 = await readStreamToB64(res.data)
+        else b64 = await readStreamToB64(res)
+      } else {
+        b64 = await readStreamToB64(res)
+      }
+    } catch (normErr) {
+      const msg = `workers-ai-image flux-1-schnell: failed to normalize output: ${errText(normErr)}`
+      errs.push(msg)
+      console.error('generateImageCloudflare:', msg, JSON.stringify(res)?.slice(0, 500))
+      return ''
+    }
     if (b64 && typeof b64 === 'string' && b64.length > 100) {
+      b64 = b64.replace(/^data:[^,]+,/, '')
       console.log('generateImageCloudflare: provider=cloudflare-flux-schnell')
       return b64
     }
-    errs.push('workers-ai-image flux-1-schnell: no image data')
+    const msg = `workers-ai-image flux-1-schnell: no image data (response: ${JSON.stringify(res)?.slice(0, 300)})`
+    errs.push(msg)
     console.error('generateImageCloudflare: Workers AI flux-1-schnell returned no image', JSON.stringify(res)?.slice(0, 500))
   } catch (e) {
-    errs.push(`workers-ai-image flux-1-schnell: ${errText(e)}`)
+    const msg = `workers-ai-image flux-1-schnell: ${errText(e)}`
+    errs.push(msg)
     console.error('generateImageCloudflare: Workers AI flux-1-schnell failed:', errText(e))
   }
   return ''
